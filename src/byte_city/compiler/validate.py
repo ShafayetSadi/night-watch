@@ -138,7 +138,12 @@ def canonical_rule(rule: dict) -> str:
 # ----------------------------------------------------------------------- sanity checks vs the text
 
 # thresholds that are part of a feature's own definition (so they appear in the text but not as a value)
-_FEATURE_CONSTANTS = {10000: ("f.dev_big_60m",), 100: ("f.small_card_10m",)}
+_FEATURE_CONSTANTS = {
+    10000: ("f.dev_big_60m",),
+    100: ("f.small_card_10m", "txn.amount_pct_of_monthly_avg"),  # pct formula: "amount times 100 / max(1, avg)"
+    1: ("txn.amount_pct_of_monthly_avg",),
+}
+_LIST_MARKER_RE = re.compile(r"\(\d+\)")  # "(1) ... (2) ..." spoken-list markers are not values
 
 _NUM_RE = re.compile(r"(?<![\w.])-?\d+(?![\w])")
 
@@ -165,7 +170,7 @@ def sanity_issues(text: str, when: dict) -> list[str]:
     fact_digits = " ".join(l["fact"] for l in leaves)
 
     # 1. every number written in the text appears as a value or inside a fact name
-    for m in _NUM_RE.finditer(strip_quoted(text)):
+    for m in _NUM_RE.finditer(_LIST_MARKER_RE.sub(" ", strip_quoted(text))):
         tok = m.group(0)
         n = int(tok)
         if n in ints:
