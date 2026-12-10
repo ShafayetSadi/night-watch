@@ -197,6 +197,12 @@ async def http_transport(ep: Endpoint, messages: list, timeout: float) -> tuple[
                   "response_format": {"type": "json_object"}}
     if ep.provider == "openrouter":
         body["usage"] = {"include": True}
+        if ep.model.startswith("anthropic/") and messages and messages[0].get("role") == "system" \
+                and isinstance(messages[0].get("content"), str):
+            # Prompt caching: the ~4k-token system prompt is identical on every call.
+            body["messages"] = [{"role": "system", "content": [
+                {"type": "text", "text": messages[0]["content"], "cache_control": {"type": "ephemeral"}}]}
+            ] + list(messages[1:])
         if ep.effort:
             body["reasoning"] = {"effort": ep.effort} if ep.effort != "none" else {"enabled": False}
         sort = os.environ.get("OPENROUTER_SORT", "")
