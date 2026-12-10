@@ -17,7 +17,7 @@ MONEY_IN = frozenset({"SALARY_CREDIT", "REMITTANCE_IN"})
 MONEY_OUT = frozenset({"TRANSFER", "MFS_CASHOUT", "CARD_TXN", "BILL_PAY"})
 
 # A money-out event that needs the rules waits for the compile for at most this long, measured from its own arrival.
-COMPILE_BUDGET_S = 6.5
+COMPILE_BUDGET_S = 7.0
 
 Response = tuple[int, dict]
 
@@ -304,6 +304,15 @@ class Session:
 
         deadline = arrival + COMPILE_BUDGET_S
         ruleset = await self.slot.resolve(deadline) if self.slot is not None else None
+        if ruleset is None and self.slot is not None:
+            try:
+                from . import compiler
+
+                ruleset = compiler.provisional_ruleset(self.slot.raw)
+            except Exception:
+                log.exception("provisional ruleset failed")
+            if ruleset is not None:
+                log.warning("session %s seq %s: compile not finished; using provisional rules", self.id, ev["seq"])
         if ruleset is None:
             log.warning(
                 "session %s seq %s: compile not ready in time; evaluating default-only", self.id, ev["seq"]
