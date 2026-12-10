@@ -135,7 +135,8 @@ def combine(matched_rules: list[dict], default: dict) -> tuple[str, list[str], b
     The spec does not say how several matching rules combine, so this is our documented choice:
     - nothing matched: the ruleset default (its decision and [its reason]);
     - decision: the most severe among the matched rules, DECLINE > HOLD > APPROVE;
-    - reason_codes: reasons of ALL matched rules in evaluation order, duplicates removed (first kept),
+    - reason_codes: reasons of the matched rules whose decision is the winning one (organizer clarification,
+      10 Dec 20:31), in evaluation order, duplicates removed (first kept),
       NONE dropped unless nothing else is left;
     - freeze: the final decision is DECLINE and at least one matched DECLINE rule has freeze true.
     """
@@ -145,6 +146,8 @@ def combine(matched_rules: list[dict], default: dict) -> tuple[str, list[str], b
     decision = max((rule["then"]["decision"] for rule in matched_rules), key=lambda d: SEVERITY[d])
     reasons: list[str] = []
     for rule in matched_rules:
+        if rule["then"]["decision"] != decision:  # organizer clarification: only rules with the winning decision
+            continue
         reason = rule["then"]["reason"]
         if reason not in reasons:
             reasons.append(reason)

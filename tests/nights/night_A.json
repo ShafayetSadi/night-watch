@@ -164,8 +164,7 @@
    "body": {
     "decision": "DECLINE",
     "reason_codes": [
-     "SOCIAL_ENGINEERING_SCAM",
-     "MULE_ACTIVITY"
+     "SOCIAL_ENGINEERING_SCAM"
     ],
     "matched_rules": [
      "R-10",
@@ -545,8 +544,7 @@
    "body": {
     "decision": "DECLINE",
     "reason_codes": [
-     "SOCIAL_ENGINEERING_SCAM",
-     "MULE_ACTIVITY"
+     "SOCIAL_ENGINEERING_SCAM"
     ],
     "matched_rules": [
      "R-10",

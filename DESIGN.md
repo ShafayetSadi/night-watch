@@ -77,8 +77,8 @@ def evaluate(ruleset: dict, ctx: FactContext) -> RuleResult
 1. Walk the enabled rules in order. A rule whose `when` is true is *matched* (append its id). If it has `stop: true`, stop walking.
 2. No rule matched: decision = default.decision, reason_codes = [default.reason].
 3. Otherwise decision = the most severe matched decision: DECLINE > HOLD > APPROVE.
-   reason_codes = the reasons of the matched rules in evaluation order, de-duplicated (keep first), with `NONE`
-   dropped unless it is the only one. (The spec does not state how matches combine. Keep this in ONE small function `combine()`.)
+   reason_codes = the reasons of the matched rules WHOSE DECISION IS THE WINNING ONE (organizer clarification, 10 Dec
+   20:31), in evaluation order, de-duplicated (keep first), with `NONE` dropped unless it is the only one. (`combine()`)
 4. freeze = decision == DECLINE and any matched rule with decision DECLINE has freeze true.
 5. facts = for every leaf fact name read by any enabled rule (all rules, not only the evaluated ones), in first-seen order:
    include it only if it is in KNOWN_FACTS and does not start with `event.`; value = compute_fact(...) (None if missing).

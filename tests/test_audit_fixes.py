@@ -270,7 +270,7 @@ async def test_real_compiler_enabled_false_and_priority_id_tie_via_decide(client
     assert st == 200
     assert b["decision"] == "DECLINE"
     assert b["matched_rules"] == ["R-10", "R-9"]  # code-point order: '1' < '9'
-    assert b["reason_codes"] == ["SOCIAL_ENGINEERING_SCAM", "MULE_ACTIVITY"]
+    assert b["reason_codes"] == ["SOCIAL_ENGINEERING_SCAM"]  # only reasons of rules with the winning decision
     assert b["facts"] == {"counterparty.is_new": True}
     assert "f.card_30m" not in b["facts"]
 
@@ -655,3 +655,21 @@ async def test_failed_compile_is_retried_in_background_and_swapped_in(client, mo
 def conftest_compiled(version):
     import conftest
     return conftest.COMPILED[version]
+
+
+def test_combine_reasons_only_from_rules_with_winning_decision():
+    """Organizer clarification (10 Dec 20:31): strictest decision wins; reason_codes only from matched rules whose
+    decision is the winning one."""
+    from byte_city.evaluator import combine
+
+    def r(d, reason, freeze=False):
+        return {"then": {"decision": d, "reason": reason, "freeze": freeze}}
+
+    dflt = {"decision": "APPROVE", "reason": "NONE"}
+    assert combine([r("HOLD", "MULE_ACTIVITY"), r("DECLINE", "CARD_TESTING")], dflt) == ("DECLINE", ["CARD_TESTING"], False)
+    assert combine([r("APPROVE", "NONE"), r("HOLD", "ACCOUNT_TAKEOVER"), r("HOLD", "MULE_ACTIVITY")], dflt) == (
+        "HOLD", ["ACCOUNT_TAKEOVER", "MULE_ACTIVITY"], False)
+    assert combine([r("APPROVE", "NONE"), r("HOLD", "NONE")], dflt) == ("HOLD", ["NONE"], False)
+    assert combine([r("APPROVE", "MULE_ACTIVITY"), r("APPROVE", "NONE")], dflt) == ("APPROVE", ["MULE_ACTIVITY"], False)
+    assert combine([r("DECLINE", "ACCOUNT_TAKEOVER", True), r("DECLINE", "ACCOUNT_TAKEOVER")], dflt) == (
+        "DECLINE", ["ACCOUNT_TAKEOVER"], True)
