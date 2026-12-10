@@ -234,7 +234,7 @@ async def _compile_chunk(texts: list[str]) -> dict[str, Cand | None]:
 
 
 async def _compile_owned(texts: list[str], use_cache: bool) -> dict[str, dict | None]:
-    chunk = max(1, int(os.environ.get("COMPILE_CHUNK", "8")))
+    chunk = max(1, int(os.environ.get("COMPILE_CHUNK", "1")))
     parts = [texts[i:i + chunk] for i in range(0, len(texts), chunk)]
     results = await asyncio.gather(*[_compile_chunk(p) for p in parts], return_exceptions=True)
     out: dict[str, dict | None] = {}

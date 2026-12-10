@@ -8,6 +8,13 @@ import pytest
 import byte_city.compiler as comp
 from byte_city.compiler import core, llm
 
+
+@pytest.fixture(autouse=True)
+def _batched_chunks(monkeypatch):
+    """These tests count LLM calls for batched requests; production default is one rule per request."""
+    monkeypatch.setenv("COMPILE_CHUNK", "8")
+
+
 CORPUS = json.loads((Path(__file__).parent / "compiler_corpus.json").read_text(encoding="utf-8"))
 BY_TEXT = {c["text"]: c["expected"] for c in CORPUS}
 
