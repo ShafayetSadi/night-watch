@@ -34,6 +34,17 @@ uv run python scripts/replay.py problem_set/Night_Watch_Night_0.json http://127.
 
 Run it with one worker: the state of every night lives in the process's memory.
 
+## Testing
+
+- `uv run pytest -q`: ~950 unit and scenario tests (validation, ordering, idempotency, ledger, facts, evaluator,
+  compiler parsing), including an independent spec-audit suite (`tests/test_audit_*.py`).
+- `scripts/replay.py <night.json> <base_url>`: replays a night in the grader's delivery format (sequential and
+  out-of-order waves, delays) and diffs every graded field. Nights: `problem_set/Night_Watch_Night_0.json` and
+  four hand-derived end-to-end nights in `tests/nights/` (77 deliveries: multi-rule rulesets, priority ties, disabled
+  rules, mid-night rule updates, holds, verdicts, freezes, hold capacity, lost/late/duplicate/invalid events).
+- `tests/run_compiler_corpus.py` (88 rules) and `tests/run_holdout.py` (74 blind rules written without seeing the
+  prompt) measure the rule compiler against expected condition trees through the real LLM.
+
 ## Deploy
 
 An AWS EC2 t3.small (ap-south-1) runs Docker Compose: the app container plus Caddy, which terminates HTTPS with
