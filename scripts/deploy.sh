@@ -5,7 +5,7 @@ HOST=${HOST:-ubuntu@3.6.85.55}
 DIR=/home/ubuntu/night-watch
 cd "$(git rev-parse --show-toplevel)"
 SHA=$(git rev-parse HEAD)
-[ -z "$(git status --porcelain -- src pyproject.toml uv.lock Dockerfile docker-compose.yml Caddyfile)" ] || { echo "Uncommitted changes in deployed files; commit first." >&2; exit 1; }
+[ -n "${ALLOW_DIRTY:-}" ] || [ -z "$(git status --porcelain -- src pyproject.toml uv.lock Dockerfile docker-compose.yml Caddyfile)" ] || { echo "Uncommitted changes in deployed files; commit first." >&2; exit 1; }
 ssh "$HOST" "mkdir -p $DIR/data"
 git archive --format=tar HEAD | ssh "$HOST" "tar -x -C $DIR"
 scp -q .env.prod "$HOST:$DIR/.env"
