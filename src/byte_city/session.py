@@ -433,9 +433,9 @@ class Session:
 SESSIONS: dict[str, Session] = {}
 
 
-ENDED_PURGE_S = 5 * 60
-IDLE_PURGE_S = 30 * 60
-MAX_SESSIONS = 400
+ENDED_PURGE_S = 2 * 3600
+IDLE_PURGE_S = 6 * 3600
+MAX_SESSIONS = 3000
 
 
 def _purge_idle(max_keep: int | None = None) -> None:

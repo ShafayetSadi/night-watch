@@ -5,16 +5,19 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 from dataclasses import dataclass, field
 
 from . import llm
 from .cache import CompileCache
-from .outcome import DECISIONS, REASONS, parse_outcome
+from .outcome import _FREEZE_NEG, DECISIONS, REASONS, normalize_text, parse_outcome, strip_quoted
 from .prompt import SEEDS, SYSTEM_PROMPT, retry_hint, user_message
 from .validate import InvalidRule, canonical_semantic_rule, sanity_issues, validate_when
 
 log = logging.getLogger("byte_city.compiler")
+
+_FREEZE_WORD = re.compile(r"\bfreez|\bfrozen\b")
 
 _cache: CompileCache | None = None
 _inflight: dict[str, asyncio.Future] = {}
@@ -57,6 +60,7 @@ class Cand:
     rule: dict | None
     issues: list = field(default_factory=list)
     source: str = ""
+    persist: bool = True  # False: chosen without two agreeing clean answers -> do not write to the disk cache
 
     @property
     def clean(self) -> bool:
@@ -89,7 +93,13 @@ def build_candidate(text: str, item, source: str = "") -> Cand:
         return Cand(None, [f"bad reason {reason!r}"], source)
     if not isinstance(stop, bool):
         return Cand(None, ["stop is not determined"], source)
-    freeze = bool(out.freeze) if decision == "DECLINE" else False
+    if out.freeze:
+        freeze = True
+    elif _FREEZE_WORD.search(normalize_text(strip_quoted(text))) and not _FREEZE_NEG.search(normalize_text(strip_quoted(text))):
+        freeze = then.get("freeze") is True  # freeze wording the regex does not know: trust the model
+    else:
+        freeze = False
+    freeze = freeze if decision == "DECLINE" else False
     rule = {"when": when, "then": {"decision": decision, "reason": reason, "freeze": freeze}, "stop": stop}
     issues += sanity_issues(text, when)
     return Cand(rule, issues, source)
@@ -249,8 +259,15 @@ async def _compile_chunk(texts: list[str]) -> dict[str, Cand | None]:
             except Exception as e:
                 log.warning("retry round failed: %s", e)
     out: dict[str, Cand | None] = {}
+    vote = mode == "vote" and len(eps) >= 2
     for i, t in enumerate(texts):
         ch = _choose(all_c[i])
+        if ch is not None and vote:
+            key = canonical_semantic_rule(ch.rule)
+            agree = sum(1 for c in all_c[i] if c.clean and canonical_semantic_rule(c.rule) == key)
+            if agree < 2:
+                ch.persist = False
+                log.warning("no two clean answers agree; using but not caching: %.80s", t)
         if ch is not None and ch.issues:
             log.warning("accepting rule with unresolved issues %s: %.80s", ch.issues, t)
         if ch is None:
@@ -277,7 +294,7 @@ async def _compile_owned(texts: list[str], use_cache: bool) -> dict[str, dict | 
             cand = res.get(t)
             rule = cand.rule if cand is not None else None
             part_out[t] = rule
-            if rule is not None and cache is not None and cand.clean:
+            if rule is not None and cache is not None and cand.clean and cand.persist:
                 cache.put(t, rule, persist=True)
             _provisional.pop(t, None)
             if use_cache:

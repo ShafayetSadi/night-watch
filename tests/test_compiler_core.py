@@ -338,3 +338,80 @@ def test_keyword_table_matches_shared_module_if_present():
     theirs = set(kw.KNOWN_FACTS)
     assert {f for f in KNOWN_FACTS if f.startswith("f.")} == {f for f in theirs if f.startswith("f.")}
     assert {f for f in KNOWN_FACTS if not f.startswith("f.")} <= theirs
+
+
+# ------------------------------------------------------------------ review fixes (2026-12-10 evening)
+
+def _cached_texts(tmp_path):
+    p = tmp_path / "cache.json"
+    return json.loads(p.read_text())["rules"] if p.exists() else {}
+
+
+def test_vote_unresolved_disagreement_is_used_but_not_cached(fake, monkeypatch, tmp_path):
+    monkeypatch.setenv("COMPILE_MODE", "vote")
+    monkeypatch.setenv("OPENROUTER_MODELS", "m1,m2,m3")
+
+    async def no_adjudication(ep, messages, timeout):  # every hinted (adjudication) call fails
+        if "\n\n" in messages[-1]["content"]:
+            raise llm.LLMError("adjudicator down")
+        return await fake(ep, messages, timeout)
+    llm.set_transport(no_adjudication)
+
+    def mutate(ep, texts, items):
+        if ep.model == "m1":
+            for it in items:
+                if it["when"].get("fact") == "f.card_count_10m":
+                    it["when"] = {**it["when"], "fact": "f.card_txn_15m"}
+        return items
+    fake.mutate = mutate
+    out = run(comp.compile_ruleset(ruleset([("A", 1, True, T(4))])))
+    assert len(out["rules"]) == 1  # still used for this night
+    assert T(4) not in _cached_texts(tmp_path)
+
+
+def test_vote_one_voter_down_answer_is_used_but_not_cached(fake, monkeypatch, tmp_path):
+    monkeypatch.setenv("COMPILE_MODE", "vote")
+    monkeypatch.setenv("OPENROUTER_MODELS", "m1,m2")
+    fake.fail = {"m1"}
+    out = run(comp.compile_ruleset(ruleset([("A", 1, True, T(3))])))
+    assert len(out["rules"]) == 1
+    assert T(3) not in _cached_texts(tmp_path)
+
+
+def test_vote_agreement_is_cached(fake, monkeypatch, tmp_path):
+    monkeypatch.setenv("COMPILE_MODE", "vote")
+    monkeypatch.setenv("OPENROUTER_MODELS", "m1,m2,m3")
+    run(comp.compile_ruleset(ruleset([("A", 1, True, T(3))])))
+    assert T(3) in _cached_texts(tmp_path)
+
+
+def test_number_as_string_and_bad_enum_are_flagged():
+    from byte_city.compiler.validate import sanity_issues
+    assert any("is a string" in i for i in sanity_issues(
+        "If the amount is more than 500 Taka, decline it", {"fact": "event.amount", "op": "gt", "value": "500"}))
+    assert not any("is a string" in i for i in sanity_issues(
+        'If the amount equals the string "500", decline it', {"fact": "event.amount", "op": "eq", "value": "500"}))
+    assert any("is not one of" in i for i in sanity_issues(
+        "If it is sent by RTGS, hold it", {"fact": "event.rail", "op": "eq", "value": "Rtgs"}))
+    assert not any("is not one of" in i for i in sanity_issues(
+        "If it is sent by RTGS, hold it", {"fact": "event.rail", "op": "eq", "value": "RTGS"}))
+    assert not any("is not one of" in i for i in sanity_issues(
+        "If the customer is aged 60 or more, hold it", {"fact": "event.customer.age_band", "op": "in", "value": ["60+"]}))
+
+
+def test_freeze_wording_outside_regex_trusts_model():
+    when = {"fact": "event.amount", "op": "gte", "value": 50000}
+    item = {"when": when, "then": {"decision": "DECLINE", "reason": "ACCOUNT_TAKEOVER", "freeze": True}, "stop": True}
+    c = core.build_candidate("If the amount is 50000 or more, decline it as an account takeover, freeze the customer's "
+                             "account, and don't check any further rules.", item)
+    assert c.rule["then"]["freeze"] is True
+    c = core.build_candidate("If the amount is 50000 or more, decline it as an account takeover and don't check any "
+                             "further rules.", item)
+    assert c.rule["then"]["freeze"] is False  # nothing said about freezing -> false whatever the model says
+    c = core.build_candidate("If the amount is 50000 or more, decline it as an account takeover, do not freeze the "
+                             "account, and don't check any further rules.", item)
+    assert c.rule["then"]["freeze"] is False
+    hold = {**item, "then": {"decision": "HOLD", "reason": "ACCOUNT_TAKEOVER", "freeze": True}}
+    c = core.build_candidate("If the amount is 50000 or more, hold it as an account takeover, freeze the customer's "
+                             "account, and don't check any further rules.", hold)
+    assert c.rule["then"]["freeze"] is False

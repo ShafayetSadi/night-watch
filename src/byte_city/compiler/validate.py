@@ -155,6 +155,18 @@ _FEATURE_CONSTANTS = {
     1: ("txn.amount_pct_of_monthly_avg",),
 }
 _AGE_BANDS = frozenset({"18-25", "26-35", "36-45", "46-59", "60+"})
+_ENUM_VALUES = {
+    "event.rail": frozenset({"NPSB", "BEFTN", "RTGS", "INTERNAL"}),
+    "event.customer.segment": frozenset({"STUDENT", "SALARIED", "BUSINESS", "ELDERLY", "EXPAT_FAMILY", "GENERAL"}),
+    "event.customer.age_band": _AGE_BANDS,
+    "event.entry_mode": frozenset({"ONLINE", "POS"}),
+    "event.verdict": frozenset({"FRAUD", "LEGIT"}),
+    "event.type": frozenset({
+        "ANALYST_VERDICT", "BENEFICIARY_ADD", "BILL_PAY", "CARD_TXN", "DEVICE_CHANGE", "LOGIN", "MFS_CASHOUT",
+        "PASSWORD_RESET", "REMITTANCE_IN", "RULES_UPDATE", "SALARY_CREDIT", "SESSION_END", "SESSION_START",
+        "SIM_SWAP", "TRANSFER",
+    }),
+}
 _LIST_MARKER_RE = re.compile(
     r"\(\d+\)|(?:^|(?<=[:;\n]))\s*\d+[.)](?=\s)|\b(?:all|any)\s+\d+\s+of\s+these\b|\b\d+\s+(?:things|kinds)\b",
     re.I,
@@ -207,6 +219,20 @@ def sanity_issues(text: str, when: dict) -> list[str]:
     for q in quoted:
         if q not in present:
             issues.append(f'quoted string "{q}" from the text is not used as a value')
+
+    # 2b. a number said in digits is an integer, not a string, unless the text quotes it ("the string \"7000\"")
+    for v in present:
+        if re.fullmatch(r"-?\d+", v) and v not in quoted:
+            issues.append(f'value "{v}" is a string but the text gives a number; use the integer {v}')
+    # 2c. published enum values must be exact (upper case), unless the text quotes the odd value on purpose
+    for l in leaves:
+        allowed = _ENUM_VALUES.get(l["fact"])
+        if allowed is None or l["op"] not in ("eq", "neq", "in", "not_in"):
+            continue
+        vals = l["value"] if isinstance(l["value"], list) else [l["value"]]
+        for v in vals:
+            if isinstance(v, str) and v not in allowed and v not in quoted:
+                issues.append(f'{l["fact"]} value "{v}" is not one of {sorted(allowed)}')
 
     # 3. boundary words imply the right operator is present
     ops = {l["op"] for l in leaves}
