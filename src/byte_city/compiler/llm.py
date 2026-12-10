@@ -195,7 +195,7 @@ def _get_client() -> httpx.AsyncClient:
     loop = asyncio.get_running_loop()
     if _client is None or _client_loop is not loop or _client.is_closed:
         _client = httpx.AsyncClient(
-            limits=httpx.Limits(max_connections=48, max_keepalive_connections=32, keepalive_expiry=60)
+            limits=httpx.Limits(max_connections=320, max_keepalive_connections=64, keepalive_expiry=60)
         )
         _client_loop = loop
     return _client
@@ -204,7 +204,7 @@ def _get_client() -> httpx.AsyncClient:
 def _get_sem() -> asyncio.Semaphore:
     global _sem, _sem_loop
     loop = asyncio.get_running_loop()
-    limit = max(1, int(os.environ.get("LLM_MAX_CONCURRENCY", "24")))
+    limit = max(1, int(os.environ.get("LLM_MAX_CONCURRENCY", "256")))
     if _sem is None or _sem_loop is not loop:
         _sem = asyncio.Semaphore(limit)
         _sem_loop = loop

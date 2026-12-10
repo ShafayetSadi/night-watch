@@ -22,6 +22,8 @@ MONEY_OUT = frozenset({"TRANSFER", "MFS_CASHOUT", "CARD_TXN", "BILL_PAY"})
 # earliest pending arrival in the session so OOO bursts still reply within the 8s HTTP timeout.
 COMPILE_BUDGET_S = 6.0
 START_COMPILE_WAIT_S = float(os.environ.get("START_COMPILE_WAIT_S", "0.0"))
+RETRY_MAX = 2  # background re-compiles per ruleset after a failed/partial compile
+RETRY_GAP_S = 1.0
 
 Response = tuple[int, dict]
 
@@ -93,6 +95,44 @@ class RulesSlot:
         self.prev = prev
         self.result: dict | None = None
         self.task: asyncio.Task = task or asyncio.get_running_loop().create_task(_compile_safely(raw))
+        self.retries = 0
+        self.retry_task: asyncio.Task | None = None
+        self.last_try = time.monotonic()
+
+    def _have(self) -> int:
+        r = self.result
+        return 0 if (not isinstance(r, dict) or r.get("failed")) else len(r.get("rules") or [])
+
+    def maybe_retry(self) -> None:
+        """After a failed or partial compile (e.g. a transient LLM outage), re-compile once or twice in the
+        background and swap in the result if it has more rules. Never blocks the current event."""
+        try:
+            if self.result is None or self.retries >= RETRY_MAX:
+                return
+            if self.retry_task is not None and not self.retry_task.done():
+                return
+            if time.monotonic() - self.last_try < RETRY_GAP_S:
+                return
+            rules = self.raw.get("rules") if isinstance(self.raw, dict) else None
+            want = sum(1 for r in rules if isinstance(r, dict) and r.get("enabled", True)) if isinstance(rules, list) else 0
+            if self._have() >= want:
+                return
+            self.retries += 1
+            self.last_try = time.monotonic()
+            self.retry_task = asyncio.get_running_loop().create_task(_compile_safely(self.raw))
+            self.retry_task.add_done_callback(self._retry_done)
+        except Exception:
+            log.exception("compile retry could not start")
+
+    def _retry_done(self, task: asyncio.Task) -> None:
+        try:
+            res = task.result()
+            if isinstance(res, dict) and not res.get("failed") and len(res.get("rules") or []) > self._have():
+                log.warning("compile retry recovered %d rule(s)", len(res.get("rules") or []) - self._have())
+                self.result = res
+                self.prev = None
+        except Exception:
+            log.exception("compile retry failed")
 
     async def resolve(self, deadline: float) -> dict | None:
         """Compiled ruleset in force for this slot, or None if the compile is not done by `deadline` (monotonic)."""
@@ -176,6 +216,12 @@ class Session:
             return await asyncio.shield(p.future)
         if seq < self.cursor:
             return 409, {"error": "STALE_SEQ"}
+        if seq > self.cursor:
+            # The worker may be busy (e.g. waiting for a compile) and not have run the gap timer yet: this seq's
+            # slot is already given up if a later buffered event has waited the full gap timeout.
+            now = time.monotonic()
+            if any(s > seq and q.arrival + self.gap_s <= now for s, q in self.pending.items()):
+                return 409, {"error": "STALE_SEQ"}
         loop = asyncio.get_running_loop()
         p = Pending(ev, key, time.monotonic(), loop.create_future())
         raw_rules = ev["config"]["rules"] if ev["type"] == "SESSION_START" else (
@@ -362,6 +408,8 @@ class Session:
             ):
                 active_slot = active_slot.prev
             ruleset = _default_only(active_slot.raw if active_slot is not None else None)
+        if self.slot is not None:
+            self.slot.maybe_retry()
         ctx = facts_mod.FactContext(
             event=ev,
             history=self.history,

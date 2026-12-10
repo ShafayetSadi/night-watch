@@ -606,3 +606,52 @@ async def test_llm_race_respects_overall_deadline(monkeypatch):
         assert dt < 0.7, dt
     finally:
         llm_mod.set_transport(None)
+
+
+# ------------------------------------------------------------------ review fixes (2026-12-10 evening)
+
+@pytest.mark.asyncio
+async def test_late_copy_is_stale_even_while_worker_waits_for_compile(client):
+    async def slow(rs):
+        await asyncio.sleep(1.2)
+        return {"version": rs["version"], "default": rs["default"], "rules": [], "failed": False}
+
+    comp.set_compiler_override(slow)
+    s = sid()
+    await boot(client, s, gap=300, balances={"A-1": 10000})
+    t2 = asyncio.create_task(post(client, transfer(s, 2, 100)))  # waits for the compile (~1.2 s)
+    await asyncio.sleep(0.05)
+    t4 = asyncio.create_task(post(client, transfer(s, 4, 100)))  # seq 3 is lost; its slot expires at ~0.35 s
+    await asyncio.sleep(0.7)
+    r3 = await post(client, transfer(s, 3, 100))  # late copy while the worker is still stuck on seq 2
+    r2, r4 = await asyncio.gather(t2, t4)
+    assert r3 == (409, {"error": "STALE_SEQ"})
+    assert r2[0] == 200 and r4[0] == 200 and r4[1]["balance_after"] == 9800
+
+
+@pytest.mark.asyncio
+async def test_failed_compile_is_retried_in_background_and_swapped_in(client, monkeypatch):
+    register("V-RETRY", [rule("R-1", 1, leaf("event.amount", "gte", 1), "HOLD", "ACCOUNT_TAKEOVER")])
+    calls = []
+
+    def flaky(rs):
+        calls.append(1)
+        if len(calls) == 1:
+            return {"version": rs["version"], "default": rs["default"], "rules": [], "failed": True}
+        return json.loads(json.dumps(conftest_compiled("V-RETRY")))
+
+    comp.set_compiler_override(flaky)
+    monkeypatch.setattr(session_mod, "RETRY_GAP_S", 0.0)
+    s = sid()
+    await boot(client, s, version="V-RETRY", balances={"A-1": 10000})
+    r2 = await post(client, transfer(s, 2, 100))
+    assert r2[1]["decision"] == "APPROVE" and r2[1]["matched_rules"] == []  # default while the compile failed
+    await asyncio.sleep(0.05)
+    r3 = await post(client, transfer(s, 3, 100))
+    assert r3[1]["decision"] == "HOLD" and r3[1]["matched_rules"] == ["R-1"]
+    assert len(calls) == 2
+
+
+def conftest_compiled(version):
+    import conftest
+    return conftest.COMPILED[version]
