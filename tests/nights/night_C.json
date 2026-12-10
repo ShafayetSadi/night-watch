@@ -1,0 +1,791 @@
+{
+ "night": "E2E-C",
+ "path": "main",
+ "waves": [
+  {
+   "kind": "ooo",
+   "order": [
+    11,
+    9,
+    10
+   ]
+  }
+ ],
+ "saved_reference": null,
+ "saved_if_answered": null,
+ "night_taka": null,
+ "deliveries": [
+  {
+   "event": {
+    "session_id": "SC",
+    "seq": 1,
+    "type": "SESSION_START",
+    "ts": "2026-12-10T22:20:00+06:00",
+    "received_at": "2026-12-10T22:20:00+06:00",
+    "config": {
+     "night_start": "2026-12-10T22:20:00+06:00",
+     "night_end": "2026-12-11T04:00:00+06:00",
+     "hold_capacity_per_hour": 3,
+     "gap_timeout_ms": 1500,
+     "accounts": [
+      {
+       "account_id": "A-31",
+       "customer_id": "C-31",
+       "balance": 500000
+      },
+      {
+       "account_id": "A-32",
+       "customer_id": "C-32",
+       "balance": 30000
+      }
+     ],
+     "rules": {
+      "version": "C-1",
+      "default": {
+       "decision": "APPROVE",
+       "reason": "NONE"
+      },
+      "rules": [
+       {
+        "id": "R-N1",
+        "priority": 10,
+        "enabled": true,
+        "text": "If the number of earlier card payments with the same card in the 30 minutes before this one is 1 or more, hold it for the analysts as card testing and keep checking the rest."
+       },
+       {
+        "id": "R-N2",
+        "priority": 20,
+        "enabled": true,
+        "text": "If the largest earlier transfer from the same account in the 60 minutes before this one was more than 10000 Taka, hold it for the analysts as mule activity, and keep checking the rest."
+       },
+       {
+        "id": "R-N3",
+        "priority": 30,
+        "enabled": true,
+        "text": "If the customer added this payee as a beneficiary 10 minutes ago or less, hold it for the analysts as a social engineering scam, and keep checking the rest."
+       }
+      ]
+     }
+    }
+   },
+   "wave": "seq",
+   "notes": "v1 reads card/transfer-max/beneficiary features. hold capacity 3",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  },
+  {
+   "event": {
+    "session_id": "SC",
+    "seq": 2,
+    "type": "LOGIN",
+    "ts": "2026-12-10T22:25:00+06:00",
+    "received_at": "2026-12-10T22:25:00+06:00",
+    "customer": {
+     "id": "C-31",
+     "segment": "SALARIED",
+     "age_band": "36-45",
+     "account_age_days": 2500,
+     "last_active_days": 0,
+     "avg_monthly_out": 100000,
+     "home_geo": "Rajshahi"
+    },
+    "device_id": "D-31",
+    "geo": "Dhaka",
+    "success": false
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  },
+  {
+   "event": {
+    "session_id": "SC",
+    "seq": 3,
+    "type": "LOGIN",
+    "ts": "2026-12-10T22:30:00+06:00",
+    "received_at": "2026-12-10T22:30:00+06:00",
+    "customer": {
+     "id": "C-31",
+     "segment": "SALARIED",
+     "age_band": "36-45",
+     "account_age_days": 2500,
+     "last_active_days": 0,
+     "avg_monthly_out": 100000,
+     "home_geo": "Rajshahi"
+    },
+    "device_id": "D-31",
+    "geo": "Dhaka",
+    "success": false
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  },
+  {
+   "event": {
+    "session_id": "SC",
+    "seq": 4,
+    "type": "BENEFICIARY_ADD",
+    "ts": "2026-12-10T22:35:00+06:00",
+    "received_at": "2026-12-10T22:35:00+06:00",
+    "customer": {
+     "id": "C-31",
+     "segment": "SALARIED",
+     "age_band": "36-45",
+     "account_age_days": 2500,
+     "last_active_days": 0,
+     "avg_monthly_out": 100000,
+     "home_geo": "Rajshahi"
+    },
+    "beneficiary": {
+     "account_id": "X-500",
+     "bank": "Eastern Bank",
+     "name": "Payee X-500"
+    }
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  },
+  {
+   "event": {
+    "session_id": "SC",
+    "seq": 5,
+    "type": "TRANSFER",
+    "ts": "2026-12-10T22:40:00+06:00",
+    "received_at": "2026-12-10T22:40:00+06:00",
+    "customer": {
+     "id": "C-31",
+     "segment": "SALARIED",
+     "age_band": "36-45",
+     "account_age_days": 2500,
+     "last_active_days": 0,
+     "avg_monthly_out": 100000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-31",
+    "amount": 20000,
+    "rail": "NPSB",
+    "device_id": "D-31",
+    "geo": "Dhaka",
+    "counterparty": {
+     "account_id": "X-500",
+     "bank": "Eastern Bank",
+     "name": "Payee X-500",
+     "first_seen": null
+    }
+   },
+   "wave": "seq",
+   "notes": "card feature on a transfer -> missing (null); f.tr_max_60m with no earlier transfer -> null; beneficiary added 22:35 -> 5 whole minutes <=10 -> R-N3 HOLD SES. hold hour22 #1. 500000-20000",
+   "status": 200,
+   "body": {
+    "decision": "HOLD",
+    "reason_codes": [
+     "SOCIAL_ENGINEERING_SCAM"
+    ],
+    "matched_rules": [
+     "R-N3"
+    ],
+    "actions": [],
+    "balance_after": 480000,
+    "facts": {
+     "f.card_30m": null,
+     "f.tr_max_60m": null,
+     "counterparty.mins_since_beneficiary_add": 5
+    }
+   }
+  },
+  {
+   "event": {
+    "session_id": "SC",
+    "seq": 6,
+    "type": "CARD_TXN",
+    "ts": "2026-12-10T22:42:00+06:00",
+    "received_at": "2026-12-10T22:42:00+06:00",
+    "customer": {
+     "id": "C-31",
+     "segment": "SALARIED",
+     "age_band": "36-45",
+     "account_age_days": 2500,
+     "last_active_days": 0,
+     "avg_monthly_out": 100000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-31",
+    "amount": 3000,
+    "card_id": "CARD-1",
+    "merchant": {
+     "id": "M-1",
+     "category": "GROCERY",
+     "country": "BD"
+    },
+    "entry_mode": "ONLINE"
+   },
+   "wave": "seq",
+   "notes": "f.card_30m = 0 (no earlier card txns); f.tr_max_60m = 20000 (seq5 at 22:40; keyed by account, current is not a transfer) -> R-N2 HOLD MULE. beneficiary fact missing on non-transfer -> null. hold hour22 #2",
+   "status": 200,
+   "body": {
+    "decision": "HOLD",
+    "reason_codes": [
+     "MULE_ACTIVITY"
+    ],
+    "matched_rules": [
+     "R-N2"
+    ],
+    "actions": [],
+    "balance_after": 477000,
+    "facts": {
+     "f.card_30m": 0,
+     "f.tr_max_60m": 20000,
+     "counterparty.mins_since_beneficiary_add": null
+    }
+   }
+  },
+  {
+   "event": {
+    "session_id": "SC",
+    "seq": 7,
+    "type": "CARD_TXN",
+    "ts": "2026-12-10T22:44:00+06:00",
+    "received_at": "2026-12-10T22:44:00+06:00",
+    "customer": {
+     "id": "C-31",
+     "segment": "SALARIED",
+     "age_band": "36-45",
+     "account_age_days": 2500,
+     "last_active_days": 0,
+     "avg_monthly_out": 100000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-31",
+    "amount": 150,
+    "card_id": "CARD-1",
+    "merchant": {
+     "id": "M-1",
+     "category": "GROCERY",
+     "country": "BD"
+    },
+    "entry_mode": "ONLINE"
+   },
+   "wave": "seq",
+   "notes": "card_30m=1 (seq6) -> R-N1 HOLD CARD_TESTING; R-N2 also -> two reasons in eval order. hold hour22 #3 (cap 3)",
+   "status": 200,
+   "body": {
+    "decision": "HOLD",
+    "reason_codes": [
+     "CARD_TESTING",
+     "MULE_ACTIVITY"
+    ],
+    "matched_rules": [
+     "R-N1",
+     "R-N2"
+    ],
+    "actions": [],
+    "balance_after": 476850,
+    "facts": {
+     "f.card_30m": 1,
+     "f.tr_max_60m": 20000,
+     "counterparty.mins_since_beneficiary_add": null
+    }
+   }
+  },
+  {
+   "event": {
+    "session_id": "SC",
+    "seq": 8,
+    "type": "CARD_TXN",
+    "ts": "2026-12-10T22:50:00+06:00",
+    "received_at": "2026-12-10T22:50:00+06:00",
+    "customer": {
+     "id": "C-31",
+     "segment": "SALARIED",
+     "age_band": "36-45",
+     "account_age_days": 2500,
+     "last_active_days": 0,
+     "avg_monthly_out": 100000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-31",
+    "amount": 200,
+    "card_id": "CARD-1",
+    "merchant": {
+     "id": "M-1",
+     "category": "GROCERY",
+     "country": "BD"
+    },
+    "entry_mode": "ONLINE"
+   },
+   "wave": "seq",
+   "notes": "rules say HOLD, hour 22 capacity (3) used -> APPROVE HOLD_CAPACITY_EXCEEDED, matched unchanged. card_30m window [22:20,22:50]: seq6 22:42, seq7 22:44 -> 2",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "HOLD_CAPACITY_EXCEEDED"
+    ],
+    "matched_rules": [
+     "R-N1",
+     "R-N2"
+    ],
+    "actions": [],
+    "balance_after": 476650,
+    "facts": {
+     "f.card_30m": 2,
+     "f.tr_max_60m": 20000,
+     "counterparty.mins_since_beneficiary_add": null
+    }
+   }
+  },
+  {
+   "event": {
+    "session_id": "SC",
+    "seq": 9,
+    "type": "PASSWORD_RESET",
+    "ts": "2026-12-10T22:52:00+06:00",
+    "received_at": "2026-12-10T22:52:00+06:00",
+    "customer": {
+     "id": "C-31",
+     "segment": "SALARIED",
+     "age_band": "36-45",
+     "account_age_days": 2500,
+     "last_active_days": 0,
+     "avg_monthly_out": 100000,
+     "home_geo": "Rajshahi"
+    },
+    "device_id": "D-31",
+    "method": "CALL_CENTER"
+   },
+   "wave": "ooo",
+   "block": 0,
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  },
+  {
+   "event": {
+    "session_id": "SC",
+    "seq": 10,
+    "type": "DEVICE_CHANGE",
+    "ts": "2026-12-10T22:53:00+06:00",
+    "received_at": "2026-12-10T22:53:00+06:00",
+    "customer": {
+     "id": "C-31",
+     "segment": "SALARIED",
+     "age_band": "36-45",
+     "account_age_days": 2500,
+     "last_active_days": 0,
+     "avg_monthly_out": 100000,
+     "home_geo": "Rajshahi"
+    },
+    "old_device_id": "D-31",
+    "new_device_id": "D-NEW"
+   },
+   "wave": "ooo",
+   "block": 0,
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  },
+  {
+   "event": {
+    "session_id": "SC",
+    "seq": 11,
+    "type": "SIM_SWAP",
+    "ts": "2026-12-10T22:54:00+06:00",
+    "received_at": "2026-12-10T22:54:00+06:00",
+    "customer": {
+     "id": "C-31",
+     "segment": "SALARIED",
+     "age_band": "36-45",
+     "account_age_days": 2500,
+     "last_active_days": 0,
+     "avg_monthly_out": 100000,
+     "home_geo": "Rajshahi"
+    }
+   },
+   "wave": "ooo",
+   "block": 0,
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  },
+  {
+   "event": {
+    "session_id": "SC",
+    "seq": 12,
+    "type": "RULES_UPDATE",
+    "ts": "2026-12-10T22:56:00+06:00",
+    "received_at": "2026-12-10T22:56:00+06:00",
+    "rules": {
+     "version": "C-2",
+     "default": {
+      "decision": "APPROVE",
+      "reason": "NONE"
+     },
+     "rules": [
+      {
+       "id": "R-B2",
+       "priority": 20,
+       "enabled": true,
+       "text": "If the customer's latest device change was to the device \"D-NEW\" and the amount is more than 50000 Taka, hold it for the analysts as mule activity and keep checking the rest."
+      },
+      {
+       "id": "R-V3",
+       "priority": 30,
+       "enabled": true,
+       "text": "If the customer's latest SIM swap was 10 minutes ago or less and the method of the customer's latest password reset was \"CALL_CENTER\", decline it as an account takeover, freeze the account, and keep checking the rest."
+      },
+      {
+       "id": "R-A9",
+       "priority": 20,
+       "enabled": true,
+       "text": "Hold it for the analysts as an account takeover when the customer has failed to log in 2 or more times in the 60 minutes before this event and the customer's latest device change was 15 minutes ago or less. Keep checking the rest."
+      }
+     ]
+    }
+   },
+   "wave": "seq",
+   "notes": "v2 (R-B2 listed before R-A9 though same priority 20 -> R-A9 first by id). reads features over events from before the update",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  },
+  {
+   "event": {
+    "session_id": "SC",
+    "seq": 13,
+    "type": "TRANSFER",
+    "ts": "2026-12-10T23:00:00+06:00",
+    "received_at": "2026-12-10T23:00:00+06:00",
+    "customer": {
+     "id": "C-31",
+     "segment": "SALARIED",
+     "age_band": "36-45",
+     "account_age_days": 2500,
+     "last_active_days": 0,
+     "avg_monthly_out": 100000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-31",
+    "amount": 60000,
+    "rail": "NPSB",
+    "device_id": "D-NEW",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-600",
+     "bank": "Eastern Bank",
+     "name": "Payee X-600",
+     "first_seen": "2026-12-08"
+    }
+   },
+   "wave": "seq",
+   "notes": "failed logins 22:25,22:30 in [22:00,23:00] = 2; device change 22:53 -> 7 min; sim swap 22:54 -> 6; last reset CALL_CENTER; new_device D-NEW. R-A9 HOLD ATO, R-B2 HOLD MULE (60000>50000), R-V3 DECLINE ATO freeze. Final DECLINE; reasons ATO, MULE (ATO dup dropped); freeze since matched DECLINE rule has freeze. balance unchanged 476650",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "ACCOUNT_TAKEOVER",
+     "MULE_ACTIVITY"
+    ],
+    "matched_rules": [
+     "R-A9",
+     "R-B2",
+     "R-V3"
+    ],
+    "actions": [
+     {
+      "type": "FREEZE",
+      "account_id": "A-31"
+     }
+    ],
+    "balance_after": 476650,
+    "facts": {
+     "f.new_device": "D-NEW",
+     "f.mins_since_sim_swap": 6,
+     "f.last_reset_method": "CALL_CENTER",
+     "f.failed_logins_60m": 2,
+     "f.mins_since_device_change": 7
+    },
+    "facts_absent": [
+     "f.card_30m"
+    ]
+   }
+  },
+  {
+   "event": {
+    "session_id": "SC",
+    "seq": 14,
+    "type": "ANALYST_VERDICT",
+    "ts": "2026-12-10T23:02:00+06:00",
+    "received_at": "2026-12-10T23:02:00+06:00",
+    "ref_seq": 5,
+    "verdict": "FRAUD"
+   },
+   "wave": "seq",
+   "notes": "seq5 held open -> release 20000: 476650+20000 = 496650",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  },
+  {
+   "event": {
+    "session_id": "SC",
+    "seq": 15,
+    "type": "SALARY_CREDIT",
+    "ts": "2026-12-10T23:03:00+06:00",
+    "received_at": "2026-12-10T23:03:00+06:00",
+    "customer": {
+     "id": "C-31",
+     "segment": "SALARIED",
+     "age_band": "36-45",
+     "account_age_days": 2500,
+     "last_active_days": 0,
+     "avg_monthly_out": 100000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-31",
+    "amount": 10000,
+    "source": "Acme"
+   },
+   "wave": "seq",
+   "notes": "into frozen account credited: 496650+10000",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 506650
+   }
+  },
+  {
+   "event": {
+    "session_id": "SC",
+    "seq": 16,
+    "type": "TRANSFER",
+    "ts": "2026-12-10T23:04:00+06:00",
+    "received_at": "2026-12-10T23:04:00+06:00",
+    "customer": {
+     "id": "C-31",
+     "segment": "SALARIED",
+     "age_band": "36-45",
+     "account_age_days": 2500,
+     "last_active_days": 0,
+     "avg_monthly_out": 100000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-31",
+    "amount": 100,
+    "rail": "NPSB",
+    "device_id": "D-31",
+    "geo": "Dhaka",
+    "counterparty": {
+     "account_id": "X-600",
+     "bank": "Eastern Bank",
+     "name": "Payee X-600",
+     "first_seen": "2026-12-08"
+    }
+   },
+   "wave": "seq",
+   "notes": "frozen",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "ACCOUNT_FROZEN"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 506650
+   }
+  },
+  {
+   "event": {
+    "session_id": "SC",
+    "seq": 13,
+    "type": "TRANSFER",
+    "ts": "2026-12-10T23:00:00+06:00",
+    "received_at": "2026-12-10T23:00:00+06:00",
+    "customer": {
+     "id": "C-31",
+     "segment": "SALARIED",
+     "age_band": "36-45",
+     "account_age_days": 2500,
+     "last_active_days": 0,
+     "avg_monthly_out": 100000,
+     "home_geo": "Rajshahi"
+    },
+    "account_id": "A-31",
+    "amount": 60000,
+    "rail": "NPSB",
+    "device_id": "D-NEW",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-600",
+     "bank": "Eastern Bank",
+     "name": "Payee X-600",
+     "first_seen": "2026-12-08"
+    }
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "ACCOUNT_TAKEOVER",
+     "MULE_ACTIVITY"
+    ],
+    "matched_rules": [
+     "R-A9",
+     "R-B2",
+     "R-V3"
+    ],
+    "actions": [
+     {
+      "type": "FREEZE",
+      "account_id": "A-31"
+     }
+    ],
+    "balance_after": 476650,
+    "facts": {
+     "f.new_device": "D-NEW",
+     "f.mins_since_sim_swap": 6,
+     "f.last_reset_method": "CALL_CENTER",
+     "f.failed_logins_60m": 2,
+     "f.mins_since_device_change": 7
+    },
+    "facts_absent": [
+     "f.card_30m"
+    ]
+   },
+   "notes": "duplicate of seq 13 (freeze response) -> same response"
+  },
+  {
+   "event": {
+    "session_id": "SC",
+    "seq": 17,
+    "type": "TRANSFER",
+    "ts": "2026-12-10T23:06:00+06:00",
+    "received_at": "2026-12-10T23:06:00+06:00",
+    "customer": {
+     "id": "C-32",
+     "segment": "STUDENT",
+     "age_band": "18-25",
+     "account_age_days": 300,
+     "last_active_days": 0,
+     "avg_monthly_out": 10000,
+     "home_geo": "Dhaka"
+    },
+    "account_id": "A-32",
+    "amount": 1000,
+    "rail": "NPSB",
+    "device_id": "D-32",
+    "geo": "Dhaka",
+    "counterparty": {
+     "account_id": "X-500",
+     "bank": "Eastern Bank",
+     "name": "Payee X-500",
+     "first_seen": null
+    }
+   },
+   "wave": "seq",
+   "notes": "other customer: customer-keyed features unaffected by C-31's events: counts 0, minutes/strings null. none match -> default",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 29000,
+    "facts": {
+     "f.new_device": null,
+     "f.mins_since_sim_swap": null,
+     "f.last_reset_method": null,
+     "f.failed_logins_60m": 0,
+     "f.mins_since_device_change": null
+    }
+   }
+  },
+  {
+   "event": {
+    "session_id": "SC",
+    "seq": 18,
+    "type": "SESSION_END",
+    "ts": "2026-12-10T23:15:00+06:00",
+    "received_at": "2026-12-10T23:15:00+06:00"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  }
+ ]
+}

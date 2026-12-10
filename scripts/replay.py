@@ -54,6 +54,9 @@ def compare(exp_status: int, exp_body: dict, status: int, body: object) -> list[
     if not same(body.get("balance_after"), exp_body.get("balance_after")):
         diffs.append(f"balance_after: expected {exp_body.get('balance_after')!r}, got {body.get('balance_after')!r}")
     got_facts = body.get("facts") or {}
+    for name in exp_body.get("facts_absent") or []:  # optional: facts that must NOT be reported (e.g. disabled rules)
+        if name in got_facts:
+            diffs.append(f"facts[{name}]: must be absent, got {got_facts[name]!r}")
     for name, want in (exp_body.get("facts") or {}).items():
         got = got_facts.get(name)
         if not same(got, want):
@@ -94,6 +97,7 @@ async def replay(night: dict, client: httpx.AsyncClient, suffix: str, url: str =
     results: list[dict] = []
 
     async def one(d: dict, delay: float) -> dict:
+        delay += d.get("delay_ms", 0) / 1000.0  # optional: e.g. a late copy of a lost event, sent >= 4 s later
         if delay:
             await asyncio.sleep(delay)
         status, body, elapsed = await _send(client, url, d["event"])

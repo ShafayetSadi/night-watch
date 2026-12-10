@@ -1,0 +1,743 @@
+{
+ "night": "E2E-B",
+ "path": "main",
+ "waves": [],
+ "saved_reference": null,
+ "saved_if_answered": null,
+ "night_taka": null,
+ "deliveries": [
+  {
+   "event": {
+    "session_id": "SB",
+    "seq": 1,
+    "type": "SESSION_START",
+    "ts": "2026-12-10T22:50:00+06:00",
+    "received_at": "2026-12-10T22:50:00+06:00",
+    "config": {
+     "night_start": "2026-12-10T22:50:00+06:00",
+     "night_end": "2026-12-11T04:00:00+06:00",
+     "hold_capacity_per_hour": 2,
+     "gap_timeout_ms": 1500,
+     "accounts": [
+      {
+       "account_id": "A-21",
+       "customer_id": "C-21",
+       "balance": 200000
+      },
+      {
+       "account_id": "A-22",
+       "customer_id": "C-22",
+       "balance": 100000
+      },
+      {
+       "account_id": "A-23",
+       "customer_id": "C-23",
+       "balance": 60000
+      }
+     ],
+     "rules": {
+      "version": "B-1",
+      "default": {
+       "decision": "HOLD",
+       "reason": "NONE"
+      },
+      "rules": [
+       {
+        "id": "R-APPR",
+        "priority": 10,
+        "enabled": true,
+        "text": "If the amount is 2000 Taka or less, approve it with no fraud reason, and don't check any further rules."
+       },
+       {
+        "id": "R-FRZ",
+        "priority": 20,
+        "enabled": true,
+        "text": "If the device used was \"D-evil\", decline it as an account takeover, freeze the account, and don't check any further rules."
+       },
+       {
+        "id": "R-NEWP",
+        "priority": 30,
+        "enabled": true,
+        "text": "When the payee has been confirmed as a fraudster by the bank's analysts, decline it as mule activity. Don't check any further rules."
+       }
+      ]
+     }
+    }
+   },
+   "wave": "seq",
+   "notes": "default is HOLD/NONE (non-APPROVE). hold capacity 2 per Dhaka hour.",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  },
+  {
+   "event": {
+    "session_id": "SB",
+    "seq": 2,
+    "type": "TRANSFER",
+    "ts": "2026-12-10T22:51:00+06:00",
+    "received_at": "2026-12-10T22:51:00+06:00",
+    "customer": {
+     "id": "C-21",
+     "segment": "BUSINESS",
+     "age_band": "36-45",
+     "account_age_days": 3000,
+     "last_active_days": 0,
+     "avg_monthly_out": 150000,
+     "home_geo": "Dhaka"
+    },
+    "account_id": "A-21",
+    "amount": 10000,
+    "rail": "INTERNAL",
+    "device_id": "D-21",
+    "geo": "Dhaka",
+    "counterparty": {
+     "account_id": "A-22",
+     "bank": "Eastern Bank",
+     "name": "Payee A-22",
+     "first_seen": null
+    }
+   },
+   "wave": "seq",
+   "notes": "no rule matches -> default HOLD, reason NONE (so reason_codes [NONE]). hour 22 hold #1. 200000-10000 reserved; A-22 NOT credited yet",
+   "status": 200,
+   "body": {
+    "decision": "HOLD",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 190000,
+    "facts": {
+     "counterparty.confirmed_fraud": false
+    }
+   }
+  },
+  {
+   "event": {
+    "session_id": "SB",
+    "seq": 3,
+    "type": "TRANSFER",
+    "ts": "2026-12-10T22:52:00+06:00",
+    "received_at": "2026-12-10T22:52:00+06:00",
+    "customer": {
+     "id": "C-21",
+     "segment": "BUSINESS",
+     "age_band": "36-45",
+     "account_age_days": 3000,
+     "last_active_days": 0,
+     "avg_monthly_out": 150000,
+     "home_geo": "Dhaka"
+    },
+    "account_id": "A-21",
+    "amount": 20000,
+    "rail": "NPSB",
+    "device_id": "D-21",
+    "geo": "Dhaka",
+    "counterparty": {
+     "account_id": "X-900",
+     "bank": "Eastern Bank",
+     "name": "Payee X-900",
+     "first_seen": "2026-12-01"
+    }
+   },
+   "wave": "seq",
+   "notes": "default HOLD. hour 22 hold #2",
+   "status": 200,
+   "body": {
+    "decision": "HOLD",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 170000,
+    "facts": {
+     "counterparty.confirmed_fraud": false
+    }
+   }
+  },
+  {
+   "event": {
+    "session_id": "SB",
+    "seq": 4,
+    "type": "TRANSFER",
+    "ts": "2026-12-10T22:55:00+06:00",
+    "received_at": "2026-12-10T22:55:00+06:00",
+    "customer": {
+     "id": "C-23",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 800,
+     "last_active_days": 3,
+     "avg_monthly_out": 50000,
+     "home_geo": "Dhaka"
+    },
+    "account_id": "A-23",
+    "amount": 15000,
+    "rail": "NPSB",
+    "device_id": "D-23",
+    "geo": "Dhaka",
+    "counterparty": {
+     "account_id": "X-901",
+     "bank": "Eastern Bank",
+     "name": "Payee X-901",
+     "first_seen": "2026-12-01"
+    }
+   },
+   "wave": "seq",
+   "notes": "default HOLD but hour 22 capacity (2) used up -> APPROVE + HOLD_CAPACITY_EXCEEDED; matched unchanged []; debited 60000-15000",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "HOLD_CAPACITY_EXCEEDED"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 45000,
+    "facts": {
+     "counterparty.confirmed_fraud": false
+    }
+   }
+  },
+  {
+   "event": {
+    "session_id": "SB",
+    "seq": 5,
+    "type": "ANALYST_VERDICT",
+    "ts": "2026-12-10T22:57:00+06:00",
+    "received_at": "2026-12-10T22:57:00+06:00",
+    "ref_seq": 2,
+    "verdict": "LEGIT"
+   },
+   "wave": "seq",
+   "notes": "held INTERNAL seq2 LEGIT -> captured; A-22 credited 10000 -> 110000. Capacity not given back.",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  },
+  {
+   "event": {
+    "session_id": "SB",
+    "seq": 6,
+    "type": "TRANSFER",
+    "ts": "2026-12-10T22:58:00+06:00",
+    "received_at": "2026-12-10T22:58:00+06:00",
+    "customer": {
+     "id": "C-22",
+     "segment": "GENERAL",
+     "age_band": "26-35",
+     "account_age_days": 1000,
+     "last_active_days": 1,
+     "avg_monthly_out": 40000,
+     "home_geo": "Dhaka"
+    },
+    "account_id": "A-22",
+    "amount": 2000,
+    "rail": "NPSB",
+    "device_id": "D-22",
+    "geo": "Dhaka",
+    "counterparty": {
+     "account_id": "X-902",
+     "bank": "Eastern Bank",
+     "name": "Payee X-902",
+     "first_seen": "2026-12-01"
+    }
+   },
+   "wave": "seq",
+   "notes": "R-APPR 2000<=2000 -> APPROVE NONE stop. balance 100000+10000(LEGIT credit)-2000 = 108000. confirmed_fraud still reported (R-NEWP not evaluated)",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [
+     "R-APPR"
+    ],
+    "actions": [],
+    "balance_after": 108000,
+    "facts": {
+     "counterparty.confirmed_fraud": false
+    }
+   }
+  },
+  {
+   "event": {
+    "session_id": "SB",
+    "seq": 7,
+    "type": "ANALYST_VERDICT",
+    "ts": "2026-12-10T22:59:00+06:00",
+    "received_at": "2026-12-10T22:59:00+06:00",
+    "ref_seq": 3,
+    "verdict": "FRAUD"
+   },
+   "wave": "seq",
+   "notes": "seq3 HOLD open -> release 20000: A-21 170000->190000. X-900 confirmed fraud.",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  },
+  {
+   "event": {
+    "session_id": "SB",
+    "seq": 8,
+    "type": "TRANSFER",
+    "ts": "2026-12-10T23:00:00+06:00",
+    "received_at": "2026-12-10T23:00:00+06:00",
+    "customer": {
+     "id": "C-21",
+     "segment": "BUSINESS",
+     "age_band": "36-45",
+     "account_age_days": 3000,
+     "last_active_days": 0,
+     "avg_monthly_out": 150000,
+     "home_geo": "Dhaka"
+    },
+    "account_id": "A-21",
+    "amount": 5000,
+    "rail": "NPSB",
+    "device_id": "D-21",
+    "geo": "Dhaka",
+    "counterparty": {
+     "account_id": "X-903",
+     "bank": "Eastern Bank",
+     "name": "Payee X-903",
+     "first_seen": null
+    }
+   },
+   "wave": "seq",
+   "notes": "new Dhaka hour 23 -> capacity restored; default HOLD stands. 190000-5000. hour 23 hold #1",
+   "status": 200,
+   "body": {
+    "decision": "HOLD",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 185000,
+    "facts": {
+     "counterparty.confirmed_fraud": false
+    }
+   }
+  },
+  {
+   "event": {
+    "session_id": "SB",
+    "seq": 9,
+    "type": "TRANSFER",
+    "ts": "2026-12-10T23:05:00+06:00",
+    "received_at": "2026-12-10T23:05:00+06:00",
+    "customer": {
+     "id": "C-21",
+     "segment": "BUSINESS",
+     "age_band": "36-45",
+     "account_age_days": 3000,
+     "last_active_days": 0,
+     "avg_monthly_out": 150000,
+     "home_geo": "Dhaka"
+    },
+    "account_id": "A-21",
+    "amount": 4000,
+    "rail": "NPSB",
+    "device_id": "D-21",
+    "geo": "Dhaka",
+    "counterparty": {
+     "account_id": "X-900",
+     "bank": "Eastern Bank",
+     "name": "Payee X-900",
+     "first_seen": "2026-12-10"
+    }
+   },
+   "wave": "seq",
+   "notes": "X-900 confirmed fraud by FRAUD verdict on seq3 -> R-NEWP DECLINE MULE; no freeze said -> actions []",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "MULE_ACTIVITY"
+    ],
+    "matched_rules": [
+     "R-NEWP"
+    ],
+    "actions": [],
+    "balance_after": 185000,
+    "facts": {
+     "counterparty.confirmed_fraud": true
+    }
+   }
+  },
+  {
+   "event": {
+    "session_id": "SB",
+    "seq": 10,
+    "type": "RULES_UPDATE",
+    "ts": "2026-12-10T23:08:00+06:00",
+    "received_at": "2026-12-10T23:08:00+06:00",
+    "rules": {
+     "version": "B-2",
+     "default": {
+      "decision": "APPROVE",
+      "reason": "NONE"
+     },
+     "rules": [
+      {
+       "id": "R-SUM",
+       "priority": 10,
+       "enabled": true,
+       "text": "Hold it for the analysts as mule activity when the total amount of outgoing payments (transfers, MFS cash-outs, card payments or bill payments) from this account in the 60 minutes before this one is more than 5000 Taka, and keep checking the rest."
+      },
+      {
+       "id": "R-FRZ2",
+       "priority": 5,
+       "enabled": true,
+       "text": "If the device used was \"D-evil\", decline it as an account takeover and freeze the account. Don't check any further rules."
+      }
+     ]
+    }
+   },
+   "wave": "seq",
+   "notes": "v2: default APPROVE; R-FRZ2 prio 5 freeze; R-SUM reads f.out_sum_60m",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  },
+  {
+   "event": {
+    "session_id": "SB",
+    "seq": 11,
+    "type": "TRANSFER",
+    "ts": "2026-12-10T23:10:00+06:00",
+    "received_at": "2026-12-10T23:10:00+06:00",
+    "customer": {
+     "id": "C-22",
+     "segment": "GENERAL",
+     "age_band": "26-35",
+     "account_age_days": 1000,
+     "last_active_days": 1,
+     "avg_monthly_out": 40000,
+     "home_geo": "Dhaka"
+    },
+    "account_id": "A-22",
+    "amount": 6000,
+    "rail": "NPSB",
+    "device_id": "D-evil",
+    "geo": "Dhaka",
+    "counterparty": {
+     "account_id": "X-904",
+     "bank": "Eastern Bank",
+     "name": "Payee X-904",
+     "first_seen": null
+    }
+   },
+   "wave": "seq",
+   "notes": "R-FRZ2 matches (stop) -> DECLINE ATO + FREEZE A-22. out_sum_60m: seq6 2000 (A-22 only) -> 2000. balance unchanged 108000",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "ACCOUNT_TAKEOVER"
+    ],
+    "matched_rules": [
+     "R-FRZ2"
+    ],
+    "actions": [
+     {
+      "type": "FREEZE",
+      "account_id": "A-22"
+     }
+    ],
+    "balance_after": 108000,
+    "facts": {
+     "f.out_sum_60m": 2000
+    },
+    "facts_absent": [
+     "counterparty.confirmed_fraud"
+    ]
+   }
+  },
+  {
+   "event": {
+    "session_id": "SB",
+    "seq": 12,
+    "type": "TRANSFER",
+    "ts": "2026-12-10T23:12:00+06:00",
+    "received_at": "2026-12-10T23:12:00+06:00",
+    "customer": {
+     "id": "C-22",
+     "segment": "GENERAL",
+     "age_band": "26-35",
+     "account_age_days": 1000,
+     "last_active_days": 1,
+     "avg_monthly_out": 40000,
+     "home_geo": "Dhaka"
+    },
+    "account_id": "A-22",
+    "amount": 1000,
+    "rail": "NPSB",
+    "device_id": "D-22",
+    "geo": "Dhaka",
+    "counterparty": {
+     "account_id": "X-904",
+     "bank": "Eastern Bank",
+     "name": "Payee X-904",
+     "first_seen": null
+    }
+   },
+   "wave": "seq",
+   "notes": "frozen -> step 2",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "ACCOUNT_FROZEN"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 108000
+   }
+  },
+  {
+   "event": {
+    "session_id": "SB",
+    "seq": 13,
+    "type": "SALARY_CREDIT",
+    "ts": "2026-12-10T23:13:00+06:00",
+    "received_at": "2026-12-10T23:13:00+06:00",
+    "customer": {
+     "id": "C-22",
+     "segment": "GENERAL",
+     "age_band": "26-35",
+     "account_age_days": 1000,
+     "last_active_days": 1,
+     "avg_monthly_out": 40000,
+     "home_geo": "Dhaka"
+    },
+    "account_id": "A-22",
+    "amount": 5000,
+    "source": "Acme"
+   },
+   "wave": "seq",
+   "notes": "money in is credited even into a frozen account: 108000+5000",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 113000
+   }
+  },
+  {
+   "event": {
+    "session_id": "SB",
+    "seq": 14,
+    "type": "TRANSFER",
+    "ts": "2026-12-10T23:15:00+06:00",
+    "received_at": "2026-12-10T23:15:00+06:00",
+    "customer": {
+     "id": "C-23",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 800,
+     "last_active_days": 3,
+     "avg_monthly_out": 50000,
+     "home_geo": "Dhaka"
+    },
+    "account_id": "A-23",
+    "amount": -5,
+    "rail": "NPSB",
+    "device_id": "D-23",
+    "geo": "Dhaka",
+    "counterparty": {
+     "account_id": "X-905",
+     "bank": "Eastern Bank",
+     "name": "Payee X-905",
+     "first_seen": "2026-12-01"
+    }
+   },
+   "wave": "seq",
+   "status": 400,
+   "body": {
+    "error": "INVALID_FIELD"
+   },
+   "notes": "amount -5 -> 400 INVALID_FIELD; no state change, seq 14 still open"
+  },
+  {
+   "event": {
+    "session_id": "SB",
+    "seq": 14,
+    "type": "TRANSFER",
+    "ts": "2026-12-10T23:15:00+06:00",
+    "received_at": "2026-12-10T23:15:00+06:00",
+    "customer": {
+     "id": "C-23",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 800,
+     "last_active_days": 3,
+     "avg_monthly_out": 50000,
+     "home_geo": "Dhaka"
+    },
+    "account_id": "A-23",
+    "amount": 5000,
+    "rail": "NPSB",
+    "device_id": "D-23",
+    "geo": "Dhaka",
+    "counterparty": {
+     "account_id": "X-905",
+     "bank": "Eastern Bank",
+     "name": "Payee X-905",
+     "first_seen": "2026-12-01"
+    }
+   },
+   "wave": "seq",
+   "notes": "valid version of seq 14. out_sum_60m window [22:15,23:15]: seq4 15000 (22:55) -> 15000 >5000 -> HOLD MULE. hour 23 hold #2. 45000-5000",
+   "status": 200,
+   "body": {
+    "decision": "HOLD",
+    "reason_codes": [
+     "MULE_ACTIVITY"
+    ],
+    "matched_rules": [
+     "R-SUM"
+    ],
+    "actions": [],
+    "balance_after": 40000,
+    "facts": {
+     "f.out_sum_60m": 15000
+    }
+   }
+  },
+  {
+   "event": {
+    "session_id": "SB",
+    "seq": 16,
+    "type": "TRANSFER",
+    "ts": "2026-12-10T23:17:00+06:00",
+    "received_at": "2026-12-10T23:17:00+06:00",
+    "customer": {
+     "id": "C-23",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 800,
+     "last_active_days": 3,
+     "avg_monthly_out": 50000,
+     "home_geo": "Dhaka"
+    },
+    "account_id": "A-23",
+    "amount": 3000,
+    "rail": "NPSB",
+    "device_id": "D-23",
+    "geo": "Dhaka",
+    "counterparty": {
+     "account_id": "X-905",
+     "bank": "Eastern Bank",
+     "name": "Payee X-905",
+     "first_seen": "2026-12-01"
+    }
+   },
+   "wave": "seq",
+   "notes": "seq 15 lost: the engine waits gap_timeout (1.5 s) then gives up on it. out_sum_60m = seq4 15000 + seq14 5000 = 20000 (the lost 3000 is NOT counted; 23000 would be a bug). R-SUM HOLD but hour 23 capacity (2) used by seq 8 and 14 -> APPROVE HOLD_CAPACITY_EXCEEDED, matched [R-SUM]. 40000-3000",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "HOLD_CAPACITY_EXCEEDED"
+    ],
+    "matched_rules": [
+     "R-SUM"
+    ],
+    "actions": [],
+    "balance_after": 37000,
+    "facts": {
+     "f.out_sum_60m": 20000
+    }
+   }
+  },
+  {
+   "event": {
+    "session_id": "SB",
+    "seq": 15,
+    "type": "TRANSFER",
+    "ts": "2026-12-10T23:16:00+06:00",
+    "received_at": "2026-12-10T23:16:00+06:00",
+    "customer": {
+     "id": "C-23",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "account_age_days": 800,
+     "last_active_days": 3,
+     "avg_monthly_out": 50000,
+     "home_geo": "Dhaka"
+    },
+    "account_id": "A-23",
+    "amount": 3000,
+    "rail": "NPSB",
+    "device_id": "D-23",
+    "geo": "Dhaka",
+    "counterparty": {
+     "account_id": "X-905",
+     "bank": "Eastern Bank",
+     "name": "Payee X-905",
+     "first_seen": "2026-12-01"
+    }
+   },
+   "wave": "seq",
+   "status": 409,
+   "body": {
+    "error": "STALE_SEQ"
+   },
+   "delay_ms": 4500,
+   "notes": "late copy of lost seq 15, 4.5 s after the slot was given up -> 409 STALE_SEQ"
+  },
+  {
+   "event": {
+    "session_id": "SB",
+    "seq": 17,
+    "type": "SESSION_END",
+    "ts": "2026-12-10T23:20:00+06:00",
+    "received_at": "2026-12-10T23:20:00+06:00"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   }
+  }
+ ]
+}
