@@ -461,13 +461,13 @@ def test_event_paths():
     assert fact("event.success", e) is False
     assert fact("event.merchant.country", e) is None
     assert fact("event.counterparty.first_seen", e) is None
-    assert fact("event.tags", e) == ["a", "b"]
+    assert fact("event.tags", e) is None  # not a keyword-table field: ignored (PS 7.2, RL 1.5)
     assert fact("event.tags.0", e) is None  # elements cannot be addressed
     assert fact("event.tags[0]", e) is None
     assert fact("event._t", e) is None  # internal key is invisible
     assert fact("event.", e) is None
     assert fact("event.amount.x", e) is None
-    assert fact("event.session_id", {**e, "session_id": "S-1"}) == "S-1"  # any field by its path
+    assert fact("event.session_id", {**e, "session_id": "S-1"}) is None  # only keyword-table event fields
 
 
 @pytest.mark.parametrize("name", ["f.failed_logins_15m", "f.out_count_5m", "risk.score", "f.nothing", "", "amount",

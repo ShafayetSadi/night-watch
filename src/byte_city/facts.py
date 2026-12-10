@@ -284,10 +284,12 @@ def compute_fact(name: str, ctx: FactContext):
     """Value of keyword `name` for the current event; None when missing or not defined by the keyword table."""
     if not isinstance(name, str):
         return None
-    if name.startswith("event."):
-        return get_path(ctx.event, name[len("event."):])  # any dotted path of the event is allowed
     if name not in KNOWN_FACTS:
-        return None  # e.g. f.failed_logins_15m (window not defined), risk.score
+        # Anything the keyword table does not define counts as missing (Rule Language 1.5), including event
+        # fields it does not list (stray fields must be ignored, Problem Statement 7.2), f.failed_logins_15m, ...
+        return None
+    if name.startswith("event."):
+        return get_path(ctx.event, name[len("event."):])
     if name in BUILTINS:
         return BUILTINS[name](ctx)
     return _compute_feature(FEATURES[name], ctx)
