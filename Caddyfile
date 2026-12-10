@@ -1,4 +1,13 @@
 {$API_DOMAIN}, {$FALLBACK_DOMAIN} {
+	request_body {
+		max_size 2MB
+	}
 	encode gzip
-	reverse_proxy app:8000
+	reverse_proxy app:8000 {
+		transport http {
+			keepalive 60s
+			keepalive_idle_conns 64
+			keepalive_idle_conns_per_host 64
+		}
+	}
 }

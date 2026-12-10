@@ -8,4 +8,4 @@ COPY src ./src
 RUN uv sync --frozen --no-dev
 EXPOSE 8000
 # ONE worker on purpose: all night state lives in this process's memory.
-CMD ["/app/.venv/bin/uvicorn", "byte_city.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--loop", "uvloop", "--http", "httptools", "--no-access-log", "--timeout-keep-alive", "75"]
+CMD ["/app/.venv/bin/uvicorn", "byte_city.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--loop", "uvloop", "--http", "httptools", "--no-access-log", "--timeout-keep-alive", "150"]

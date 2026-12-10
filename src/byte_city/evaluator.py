@@ -71,34 +71,47 @@ def eval_condition(cond, getter: Callable[[str], object]) -> bool:
     if not isinstance(cond, dict):
         return False
     if "all" in cond:
-        return all(eval_condition(child, getter) for child in cond["all"])  # empty all is true
+        kids = cond["all"]
+        return isinstance(kids, list) and all(eval_condition(child, getter) for child in kids)  # empty all is true
     if "any" in cond:
-        return any(eval_condition(child, getter) for child in cond["any"])  # empty any is false
+        kids = cond["any"]
+        return isinstance(kids, list) and any(eval_condition(child, getter) for child in kids)  # empty any is false
     if "not" in cond:
         return not eval_condition(cond["not"], getter)
     if "fact" in cond:
+        fact_name = cond["fact"]
+        if not isinstance(fact_name, str):
+            return False
         op = cond.get("op")
         value = cond.get("value")
-        return _eval_leaf(getter(cond["fact"]), op, value)
+        return _eval_leaf(getter(fact_name), op, value)
     return False
 
 
+def _enabled_sorted_rules(ruleset: dict) -> list[dict]:
+    enabled = [r for r in ruleset.get("rules", []) if isinstance(r, dict) and r.get("enabled", True)]
+    enabled.sort(key=lambda r: (int(r.get("priority", 0)), str(r.get("id", ""))))
+    return enabled
+
+
 def collect_fact_names(ruleset: dict) -> list[str]:
-    """Leaf fact names read by any rule of the ruleset, in first-seen order, without duplicates."""
+    """Leaf fact names read by any enabled rule of the ruleset, in first-seen order, without duplicates."""
     names: dict[str, None] = {}
 
     def walk(cond):
         if not isinstance(cond, dict):
             return
-        if "fact" in cond:
+        if "fact" in cond and isinstance(cond["fact"], str):
             names.setdefault(cond["fact"], None)
         for group in ("all", "any"):
-            for child in cond.get(group, []):
-                walk(child)
+            kids = cond.get(group)
+            if isinstance(kids, list):
+                for child in kids:
+                    walk(child)
         if "not" in cond:
             walk(cond["not"])
 
-    for rule in ruleset.get("rules", []):
+    for rule in _enabled_sorted_rules(ruleset):
         walk(rule.get("when"))
     return list(names)
 
@@ -152,7 +165,7 @@ def evaluate(ruleset: dict, ctx: FactContext) -> RuleResult:
             cache[name] = compute_fact(name, ctx)
         return cache[name]
 
-    rules = ruleset.get("rules", [])
+    rules = _enabled_sorted_rules(ruleset)
     matched: list[dict] = []
     for rule in rules:
         if eval_condition(rule["when"], getter):

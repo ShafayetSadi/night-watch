@@ -10,6 +10,7 @@ import asyncio
 import json
 import logging
 import os
+import random
 import re
 import time
 from dataclasses import dataclass, field
@@ -26,7 +27,7 @@ _BASES = {
     "groq": "https://api.groq.com/openai/v1",
 }
 _KEYS = {"openrouter": "OPENROUTER_API_KEY", "gemini": "GEMINI_API_KEY", "groq": "GROQ_API_KEY"}
-DEFAULT_OPENROUTER_MODELS = "google/gemini-2.5-flash-lite,anthropic/claude-haiku-5.5"
+DEFAULT_OPENROUTER_MODELS = "google/gemini-2.5-flash-lite,anthropic/claude-haiku-5.5,openai/gpt-5.4-mini@none,openai/gpt-4.1-mini"
 
 
 class LLMError(Exception):
@@ -81,6 +82,9 @@ _PRICES = {
     "qwen/qwen3-235b-a22b-2507": (0.09, 0.55),
     "deepseek/deepseek-chat-v3.1": (0.25, 0.95),
     "google/gemini-2.5-flash-lite": (0.10, 0.40),
+    "anthropic/claude-haiku-5.5": (0.10, 0.50),
+    "openai/gpt-5.4-mini": (0.25, 2.00),
+    "openai/gpt-4.1-mini": (0.40, 1.60),
 }
 
 
@@ -181,20 +185,46 @@ def set_transport(fn: Transport | None) -> None:
 
 _client: httpx.AsyncClient | None = None
 _client_loop = None
+_sem: asyncio.Semaphore | None = None
+_sem_loop = None
+_no_json_mode: set[str] = set()
 
 
 def _get_client() -> httpx.AsyncClient:
     global _client, _client_loop
     loop = asyncio.get_running_loop()
     if _client is None or _client_loop is not loop or _client.is_closed:
-        _client = httpx.AsyncClient(limits=httpx.Limits(max_keepalive_connections=8, keepalive_expiry=60))
+        _client = httpx.AsyncClient(
+            limits=httpx.Limits(max_connections=48, max_keepalive_connections=32, keepalive_expiry=60)
+        )
         _client_loop = loop
     return _client
 
 
+def _get_sem() -> asyncio.Semaphore:
+    global _sem, _sem_loop
+    loop = asyncio.get_running_loop()
+    limit = max(1, int(os.environ.get("LLM_MAX_CONCURRENCY", "24")))
+    if _sem is None or _sem_loop is not loop:
+        _sem = asyncio.Semaphore(limit)
+        _sem_loop = loop
+    return _sem
+
+
+async def aclose_client() -> None:
+    global _client, _client_loop
+    client = _client
+    _client = None
+    _client_loop = None
+    if client is not None and not client.is_closed:
+        await client.aclose()
+
+
 async def http_transport(ep: Endpoint, messages: list, timeout: float) -> tuple[str, dict]:
-    body: dict = {"model": ep.model, "messages": messages, "temperature": 0,
-                  "response_format": {"type": "json_object"}}
+    t0 = time.monotonic()
+    body: dict = {"model": ep.model, "messages": messages, "temperature": 0, "max_tokens": 2048}
+    if ep.name not in _no_json_mode:
+        body["response_format"] = {"type": "json_object"}
     if ep.provider == "openrouter":
         body["usage"] = {"include": True}
         if ep.model.startswith("anthropic/") and messages and messages[0].get("role") == "system" \
@@ -213,10 +243,31 @@ async def http_transport(ep: Endpoint, messages: list, timeout: float) -> tuple[
     headers = {"Authorization": f"Bearer {ep.api_key}", "Content-Type": "application/json"}
     client = _get_client()
     url = ep.base_url + "/chat/completions"
-    r = await client.post(url, json=body, headers=headers, timeout=timeout)
-    if r.status_code == 400 and "response_format" in r.text:
-        body.pop("response_format", None)
-        r = await client.post(url, json=body, headers=headers, timeout=timeout)
+    sem = _get_sem()
+
+    r: httpx.Response | None = None
+    for attempt in range(2):
+        rem = timeout - (time.monotonic() - t0)
+        if rem <= 0.1:
+            raise LLMError(f"{ep.name} timeout {timeout:.1f}s")
+        async with sem:
+            r = await client.post(url, json=body, headers=headers, timeout=rem)
+            if r.status_code == 400:
+                err_l = r.text.lower()
+                if "response_format" in err_l or "json_object" in err_l or "json mode" in err_l:
+                    _no_json_mode.add(ep.name)
+                    if "response_format" in body:
+                        body.pop("response_format", None)
+                        rem2 = timeout - (time.monotonic() - t0)
+                        if rem2 > 0.1:
+                            r = await client.post(url, json=body, headers=headers, timeout=rem2)
+        if r.status_code in (429, 502, 503) and attempt == 0:
+            rem = timeout - (time.monotonic() - t0)
+            if rem >= 1.5:
+                await asyncio.sleep(0.2 + random.uniform(0.0, 0.25))
+                continue
+        break
+    assert r is not None
     if r.status_code != 200:
         raise LLMError(f"{ep.name} HTTP {r.status_code}: {r.text[:200]}")
     data = r.json()
@@ -232,11 +283,15 @@ async def http_transport(ep: Endpoint, messages: list, timeout: float) -> tuple[
 _FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.I)
 
 
+def _reject_nonfinite(tok: str):
+    raise ValueError(f"non-finite JSON constant {tok!r}")
+
+
 def extract_json(text: str):
     """Parse model output into a JSON value, stripping ``` fences / surrounding prose."""
     t = _FENCE.sub("", text.strip())
     try:
-        return json.loads(t)
+        return json.loads(t, parse_constant=_reject_nonfinite)
     except ValueError:
         pass
     # last resort: the outermost {...} or [...]
@@ -244,7 +299,7 @@ def extract_json(text: str):
         i, j = t.find(o), t.rfind(c)
         if 0 <= i < j:
             try:
-                return json.loads(t[i:j + 1])
+                return json.loads(t[i:j + 1], parse_constant=_reject_nonfinite)
             except ValueError:
                 continue
     raise LLMError("unparseable JSON from model")
@@ -277,30 +332,44 @@ async def call_one(ep: Endpoint, messages: list, timeout: float, shape_ok: Calla
 
 
 async def race(eps: list[Endpoint], messages: list, timeout: float, hedge: float | None = None,
-               shape_ok: Callable | None = None):
+               shape_ok: Callable | None = None, deadline: float | None = None):
     """Try endpoints in order; start the next one on failure, or after `hedge` seconds of waiting
     (running concurrently). First valid answer wins. Returns (endpoint, parsed)."""
     if not eps:
         raise LLMError("no LLM endpoint configured (set OPENROUTER_API_KEY / GEMINI_API_KEY / GROQ_API_KEY)")
     if hedge is None:
         hedge = float(os.environ.get("LLM_HEDGE_S", "3.5"))
+    if deadline is None:
+        deadline = time.monotonic() + max(timeout, 1.0) + 1.5
     pending: dict[asyncio.Task, Endpoint] = {}
     idx = 0
     errors: list[str] = []
 
     def launch():
         nonlocal idx
+        rem = deadline - time.monotonic()
+        if idx >= len(eps) or rem <= 0.1:
+            return False
         ep = eps[idx]
         idx += 1
-        pending[asyncio.ensure_future(call_one(ep, messages, timeout, shape_ok))] = ep
+        pending[asyncio.ensure_future(call_one(ep, messages, min(timeout, rem), shape_ok))] = ep
+        return True
 
     launch()
     try:
         while pending:
-            wait_for = hedge if (idx < len(eps) and hedge > 0) else None
-            done, _ = await asyncio.wait(list(pending), timeout=wait_for, return_when=asyncio.FIRST_COMPLETED)
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                errors.append("overall race deadline reached")
+                break
+            wait_for = min(hedge, rem) if (idx < len(eps) and hedge > 0) else rem
+            done, _ = await asyncio.wait(list(pending), timeout=max(0.01, wait_for), return_when=asyncio.FIRST_COMPLETED)
             if not done:
-                launch()
+                if deadline - time.monotonic() <= 0:
+                    errors.append("overall race deadline reached")
+                    break
+                if not launch() and not pending:
+                    break
                 continue
             for t in done:
                 ep = pending.pop(t)
@@ -312,6 +381,8 @@ async def race(eps: list[Endpoint], messages: list, timeout: float, hedge: float
             if not pending and idx < len(eps):
                 launch()
     finally:
-        for t in pending:
-            t.cancel()
+        for t in list(pending):
+            t.add_done_callback(lambda fut: fut.exception() if not fut.cancelled() else None)
+            if not t.done():
+                t.cancel()
     raise LLMError("all endpoints failed: " + " | ".join(errors))

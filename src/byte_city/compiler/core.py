@@ -5,18 +5,20 @@ import asyncio
 import json
 import logging
 import os
+import time
 from dataclasses import dataclass, field
 
 from . import llm
 from .cache import CompileCache
 from .outcome import DECISIONS, REASONS, parse_outcome
 from .prompt import SEEDS, SYSTEM_PROMPT, retry_hint, user_message
-from .validate import InvalidRule, canonical_rule, sanity_issues, validate_when
+from .validate import InvalidRule, canonical_semantic_rule, sanity_issues, validate_when
 
 log = logging.getLogger("byte_city.compiler")
 
 _cache: CompileCache | None = None
 _inflight: dict[str, asyncio.Future] = {}
+_bg_tasks: set[asyncio.Task] = set()
 # Best answer known after the first voting round, before any adjudication finishes. A money event whose
 # compile budget runs out uses it instead of the bare default (see compiler.provisional_ruleset).
 _provisional: dict[str, dict] = {}
@@ -46,6 +48,7 @@ def reset_cache(path: str | None = None, seed: bool = False) -> CompileCache:
         for text, rule in SEEDS:
             _cache.put(text, rule, persist=False)
     _inflight.clear()
+    _provisional.clear()
     return _cache
 
 
@@ -86,7 +89,8 @@ def build_candidate(text: str, item, source: str = "") -> Cand:
         return Cand(None, [f"bad reason {reason!r}"], source)
     if not isinstance(stop, bool):
         return Cand(None, ["stop is not determined"], source)
-    rule = {"when": when, "then": {"decision": decision, "reason": reason, "freeze": out.freeze}, "stop": stop}
+    freeze = bool(out.freeze) if decision == "DECLINE" else False
+    rule = {"when": when, "then": {"decision": decision, "reason": reason, "freeze": freeze}, "stop": stop}
     issues += sanity_issues(text, when)
     return Cand(rule, issues, source)
 
@@ -99,9 +103,13 @@ def _shape(parsed) -> list:
 
 
 def _align(items: list, n: int) -> list:
-    """Order items by their "i" when present (missing -> None), else by position; positions must be n."""
+    """Order items by their "i" when present (missing -> None), else by position; handles strict 1..n indexing too."""
     if items and all(isinstance(x, dict) and isinstance(x.get("i"), int) for x in items):
-        by_i = {x["i"]: x for x in items if 0 <= x["i"] < n}
+        raw_is = [x["i"] for x in items]
+        if n > 0 and len(items) == n and set(raw_is) == set(range(1, n + 1)):
+            by_i = {x["i"] - 1: x for x in items}
+        else:
+            by_i = {x["i"]: x for x in items if 0 <= x["i"] < n}
         if by_i:
             return [by_i.get(i) for i in range(n)]
     if len(items) != n:
@@ -116,14 +124,14 @@ def _messages(texts: list[str], hints: dict[int, str] | None = None) -> list:
     return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}]
 
 
-async def _ask(texts, eps, hints=None):
+async def _ask(texts, eps, hints=None, deadline: float | None = None):
     """Race the endpoints (in order, with hedge) -> (endpoint, [Cand...])."""
     timeout = llm.timeout_for(len(texts))
 
     def shape_ok(parsed):
         _align(_shape(parsed), len(texts))
 
-    ep, parsed = await llm.race(eps, _messages(texts, hints), timeout, shape_ok=shape_ok)
+    ep, parsed = await llm.race(eps, _messages(texts, hints), timeout, shape_ok=shape_ok, deadline=deadline)
     items = _align(_shape(parsed), len(texts))
     return ep, [build_candidate(t, it, ep.name) for t, it in zip(texts, items)]
 
@@ -149,13 +157,13 @@ def _describe(c: Cand) -> str:
 
 
 def _choose(cands: list[Cand]) -> Cand | None:
-    """Majority (by canonical form) among clean candidates, else among valid ones with issues."""
+    """Majority (by semantic canonical form) among clean candidates, else among valid ones with issues."""
     for pool in ([c for c in cands if c.clean], [c for c in cands if c.rule is not None]):
         if not pool:
             continue
         groups: dict[str, list[Cand]] = {}
         for c in pool:
-            groups.setdefault(canonical_rule(c.rule), []).append(c)
+            groups.setdefault(canonical_semantic_rule(c.rule), []).append(c)
         best = max(groups.values(), key=lambda g: (len(g), pool.index(g[-1])))  # ties: latest (adjudicator / stronger) wins
         return best[0]
     return None
@@ -166,14 +174,30 @@ async def _compile_chunk(texts: list[str]) -> dict[str, Cand | None]:
     if not eps:
         log.error("no LLM key configured: cannot compile %d rule(s)", len(texts))
         return {t: None for t in texts}
+    t_start = time.monotonic()
     mode = os.environ.get("COMPILE_MODE", "vote").lower()
     all_c: dict[int, list[Cand]] = {i: [] for i in range(len(texts))}
+    prov_rank: dict[int, tuple[bool, int]] = {}
     used = 1
     voters_ok = 2
+
+    def update_provisional(rank: int, cs: list[Cand]) -> None:
+        for i, (t, c) in enumerate(zip(texts, cs)):
+            if c.rule is not None:
+                score = (c.clean, rank)
+                if score > prov_rank.get(i, (False, -1)):
+                    prov_rank[i] = score
+                    _provisional[t] = c.rule
+
+    async def run_voter(rank: int, ep: llm.Endpoint) -> list[Cand]:
+        cs = await _ask_one(texts, ep)
+        update_provisional(rank, cs)
+        return cs
+
     try:
         if mode == "vote" and len(eps) >= 2:
             used = 2
-            res = await asyncio.gather(_ask_one(texts, eps[0]), _ask_one(texts, eps[1]), return_exceptions=True)
+            res = await asyncio.gather(run_voter(0, eps[0]), run_voter(1, eps[1]), return_exceptions=True)
             voters_ok = 0
             for r in res:
                 if isinstance(r, Exception):
@@ -185,6 +209,7 @@ async def _compile_chunk(texts: list[str]) -> dict[str, Cand | None]:
         else:
             ep, cs = await _ask(texts, eps)
             used = eps.index(ep) + 1
+            update_provisional(used, cs)
             for i, c in enumerate(cs):
                 all_c[i].append(c)
     except Exception as e:
@@ -194,15 +219,13 @@ async def _compile_chunk(texts: list[str]) -> dict[str, Cand | None]:
         cs = all_c[i]
         if mode == "vote" and len(eps) >= 2:
             if len(cs) == 2:
-                return cs[0].clean and cs[1].clean and canonical_rule(cs[0].rule) == canonical_rule(cs[1].rule)
+                return (
+                    cs[0].clean
+                    and cs[1].clean
+                    and canonical_semantic_rule(cs[0].rule) == canonical_semantic_rule(cs[1].rule)
+                )
             return len(cs) == 1 and cs[0].clean and voters_ok < 2  # one voter failed entirely: trust the other
         return bool(cs) and cs[0].clean
-
-    for i, t in enumerate(texts):  # provisional pick: prefer the later (stronger) clean voter, else any valid one
-        cs = all_c[i]
-        pick = next((c for c in reversed(cs) if c.clean), None) or next((c for c in reversed(cs) if c.rule), None)
-        if pick is not None:
-            _provisional[t] = pick.rule
 
     todo = [i for i in range(len(texts)) if not settled(i)]
     if todo:
@@ -216,12 +239,15 @@ async def _compile_chunk(texts: list[str]) -> dict[str, Cand | None]:
             cs = all_c[i]
             if cs:
                 hints[k] = "previous attempt(s): " + " || ".join(_describe(c) for c in cs)
-        try:
-            _, cs2 = await _ask(sub, order, hints or None)
-            for k, i in enumerate(todo):
-                all_c[i].append(cs2[k])
-        except Exception as e:
-            log.warning("retry round failed: %s", e)
+        budget = max(float(os.environ.get("COMPILE_TOTAL_BUDGET_S", "6.2")), llm.timeout_for(len(texts)))
+        rem_deadline = t_start + budget
+        if rem_deadline - time.monotonic() >= 0.5:
+            try:
+                _, cs2 = await _ask(sub, order, hints or None, deadline=rem_deadline)
+                for k, i in enumerate(todo):
+                    all_c[i].append(cs2[k])
+            except Exception as e:
+                log.warning("retry round failed: %s", e)
     out: dict[str, Cand | None] = {}
     for i, t in enumerate(texts):
         ch = _choose(all_c[i])
@@ -236,22 +262,40 @@ async def _compile_chunk(texts: list[str]) -> dict[str, Cand | None]:
 async def _compile_owned(texts: list[str], use_cache: bool) -> dict[str, dict | None]:
     chunk = max(1, int(os.environ.get("COMPILE_CHUNK", "1")))
     parts = [texts[i:i + chunk] for i in range(0, len(texts), chunk)]
-    results = await asyncio.gather(*[_compile_chunk(p) for p in parts], return_exceptions=True)
-    out: dict[str, dict | None] = {}
     cache = get_cache() if use_cache else None
-    for part, res in zip(parts, results):
-        if isinstance(res, Exception):
-            log.error("chunk compile crashed: %r", res)
+    out: dict[str, dict | None] = {}
+
+    async def _run_chunk(part: list[str]) -> dict[str, dict | None]:
+        res: dict[str, Cand | None]
+        try:
+            res = await _compile_chunk(part)
+        except Exception as e:
+            log.error("chunk compile crashed: %r", e)
             res = {t: None for t in part}
-        for t, cand in res.items():
-            if cand is None or cand.rule is None:
+        part_out: dict[str, dict | None] = {}
+        for t in part:
+            cand = res.get(t)
+            rule = cand.rule if cand is not None else None
+            part_out[t] = rule
+            if rule is not None and cache is not None and cand.clean:
+                cache.put(t, rule, persist=True)
+            _provisional.pop(t, None)
+            if use_cache:
+                f = _inflight.pop(t, None)
+                if f is not None and not f.done():
+                    f.set_result(rule)
+        return part_out
+
+    results = await asyncio.gather(*[_run_chunk(p) for p in parts], return_exceptions=True)
+    for part, part_res in zip(parts, results):
+        if isinstance(part_res, Exception):
+            log.error("chunk wrapper crashed: %r", part_res)
+            for t in part:
                 out[t] = None
-                continue
-            out[t] = cand.rule
-            if cache is not None:
-                cache.put(t, cand.rule, persist=cand.clean)
+        else:
+            out.update(part_res)
     if cache is not None:
-        cache.save()
+        await cache.save_async()
     return out
 
 
@@ -287,12 +331,15 @@ async def compile_texts(texts: list[str], use_cache: bool = True) -> dict[str, d
                 log.error("compile crashed: %r", e)
             finally:
                 for t in owned:
+                    _provisional.pop(t, None)
                     f = _inflight.pop(t, None) if use_cache else None
                     if f is not None and not f.done():
                         f.set_result(res.get(t))
             return res
 
         task = asyncio.ensure_future(runner())  # detached: survives caller cancellation/timeouts
+        _bg_tasks.add(task)
+        task.add_done_callback(_bg_tasks.discard)
         res = await asyncio.shield(task)
         out.update({t: res.get(t) for t in owned})
     for t, f in waiters.items():

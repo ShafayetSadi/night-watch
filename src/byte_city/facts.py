@@ -22,6 +22,7 @@ class FactContext:
     history: list[dict]  # earlier processed events of this night, in seq order (each with "_t"), current NOT included
     balance_before: int  # available balance of event["account_id"] just before this event
     confirmed_fraud: set[str]  # payee account ids confirmed as fraud by earlier FRAUD verdicts on transfers
+    sorted_history: bool = False  # True when history is guaranteed monotonic in _t (session worker)
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -174,7 +175,17 @@ def _compute_feature(spec: FeatureSpec, ctx: FactContext):
             return whole_minutes(now - latest["_t"])
         return get_path(latest, spec.field)  # None when the event has no such field
 
-    counted = [past for past in ctx.history if in_scope(past)]
+    if ctx.sorted_history and spec.window is not None:
+        cutoff = now - 60 * spec.window
+        counted = []
+        for past in reversed(ctx.history):
+            if past["_t"] < cutoff:
+                break
+            if in_scope(past):
+                counted.append(past)
+        counted.reverse()
+    else:
+        counted = [past for past in ctx.history if in_scope(past)]
     if spec.counts_current and _qualifies(spec, ctx.event):
         counted.append(ctx.event)  # same key and inside the window by definition
 
@@ -212,10 +223,13 @@ def _hour(ctx):
 
 
 def _geo_is_home(ctx):
-    geo = get_path(ctx.event, "geo")  # only TRANSFER and MFS_CASHOUT carry one among money-out events
-    if not _is_money_out(ctx.event) or geo is None:
+    if ctx.event.get("type") not in ("TRANSFER", "MFS_CASHOUT"):
         return None
-    return geo == get_path(ctx.event, "customer.home_geo")
+    geo = get_path(ctx.event, "geo")
+    home = get_path(ctx.event, "customer.home_geo")
+    if geo is None or home is None:
+        return None
+    return geo == home
 
 
 def _amount_pct_of_monthly_avg(ctx):

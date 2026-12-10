@@ -57,10 +57,15 @@ def compare(exp_status: int, exp_body: dict, status: int, body: object) -> list[
     for name in exp_body.get("facts_absent") or []:  # optional: facts that must NOT be reported (e.g. disabled rules)
         if name in got_facts:
             diffs.append(f"facts[{name}]: must be absent, got {got_facts[name]!r}")
-    for name, want in (exp_body.get("facts") or {}).items():
-        got = got_facts.get(name)
-        if not same(got, want):
-            diffs.append(f"facts[{name}]: expected {want!r}, got {got!r}")
+    exp_facts = exp_body.get("facts")
+    if exp_facts is not None:
+        for name, want in exp_facts.items():
+            got = got_facts.get(name)
+            if not same(got, want):
+                diffs.append(f"facts[{name}]: expected {want!r}, got {got!r}")
+        for name in got_facts:
+            if name not in exp_facts:
+                diffs.append(f"facts[{name}]: unexpected extra fact {got_facts[name]!r}")
     return diffs
 
 
@@ -78,7 +83,7 @@ def build_groups(deliveries: list[dict]) -> list[list[dict]]:
 async def _send(client: httpx.AsyncClient, url: str, event: dict) -> tuple[int, object, float]:
     t0 = time.monotonic()
     try:
-        r = await client.post(url, json=event, timeout=15.0)
+        r = await client.post(url, json=event, timeout=8.0)
     except Exception as exc:  # noqa: BLE001
         return 0, f"request failed: {exc!r}", time.monotonic() - t0
     try:
@@ -143,8 +148,11 @@ def main() -> None:
     ap.add_argument("night", help="path to a Night JSON file")
     ap.add_argument("base_url", help="e.g. http://localhost:8000")
     ap.add_argument("--session-suffix", default=None, help="suffix appended to session_id (default: random)")
-    ap.add_argument("--wave-order", action="store_true",
-                    help="send ooo blocks in the order given by the file's waves[].order instead of file order")
+    group = ap.add_mutually_exclusive_group()
+    group.add_argument("--wave-order", dest="wave_order", action="store_true", default=True,
+                       help="send ooo blocks in waves[].order (default)")
+    group.add_argument("--file-order", dest="wave_order", action="store_false",
+                       help="send ooo blocks in file order instead of waves[].order")
     sys.exit(asyncio.run(_main(ap.parse_args())))
 
 

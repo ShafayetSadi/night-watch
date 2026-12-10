@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import logging
+import os
+from contextlib import asynccontextmanager
 
 import orjson
 from fastapi import FastAPI, Request
@@ -13,14 +16,48 @@ from . import timeutil, validation
 
 log = logging.getLogger("byte_city.app")
 
-app = FastAPI(title="Night Watch", docs_url=None, redoc_url=None, openapi_url=None)
+
+def _configure_logging() -> None:
+    pkg_log = logging.getLogger("byte_city")
+    if not pkg_log.handlers and not logging.getLogger().handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        pkg_log.addHandler(handler)
+        pkg_log.setLevel(os.environ.get("LOG_LEVEL", "INFO").upper())
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    _configure_logging()
+    from .compiler import core as compiler_core, llm
+
+    cache = compiler_core.get_cache()
+    eps = llm.endpoints()
+    log.info("Night Watch ready: cache=%d endpoints=%s", len(cache.mem), [e.name for e in eps])
+    try:
+        yield
+    finally:
+        try:
+            cache.save()
+        except Exception:
+            log.exception("cache save on shutdown failed")
+        try:
+            await llm.aclose_client()
+        except Exception:
+            log.exception("llm client close on shutdown failed")
+
+
+app = FastAPI(title="Night Watch", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
 
 class _JSON(Response):
     media_type = "application/json"
 
     def render(self, content) -> bytes:
-        return orjson.dumps(content)
+        try:
+            return orjson.dumps(content)
+        except TypeError:
+            return json.dumps(content, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
 def _err(status: int, code: str) -> _JSON:

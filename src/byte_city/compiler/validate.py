@@ -1,8 +1,12 @@
 """Validation, normalization and sanity checks of compiled conditions."""
 from __future__ import annotations
 
+import difflib
 import json
+import math
 import re
+
+from byte_city.keywords import KNOWN_FACTS
 
 from .outcome import normalize_text, strip_quoted
 
@@ -21,9 +25,9 @@ def _scalar_ok(v) -> bool:
 
 def _clean_value(v, where: str):
     if isinstance(v, float):
-        if v == int(v):
-            return int(v)
-        raise InvalidRule(f"{where}: non-integer number {v}")
+        if not math.isfinite(v) or v != int(v):
+            raise InvalidRule(f"{where}: non-integer number {v}")
+        return int(v)
     if not _scalar_ok(v):
         raise InvalidRule(f"{where}: value must be a JSON scalar, got {type(v).__name__}")
     return v
@@ -51,6 +55,7 @@ def validate_when(node, depth: int = 0):
         fact, op = node["fact"], node["op"]
         if not isinstance(fact, str) or not fact.strip():
             raise InvalidRule("leaf fact must be a non-empty string")
+        fact = fact.strip()
         if op not in OPS:
             raise InvalidRule(f"unknown op {op!r}")
         if op == "is_missing":
@@ -135,15 +140,27 @@ def canonical_rule(rule: dict) -> str:
                        "stop": bool(rule["stop"])}, sort_keys=True, ensure_ascii=False)
 
 
+def canonical_semantic_rule(rule: dict) -> str:
+    return canonical_rule({**rule, "when": semantic(rule["when"])})
+
+
 # ----------------------------------------------------------------------- sanity checks vs the text
 
 # thresholds that are part of a feature's own definition (so they appear in the text but not as a value)
 _FEATURE_CONSTANTS = {
+    0: ("txn.hour",),
+    23: ("txn.hour",),
     10000: ("f.dev_big_60m",),
     100: ("f.small_card_10m", "txn.amount_pct_of_monthly_avg"),  # pct formula: "amount times 100 / max(1, avg)"
     1: ("txn.amount_pct_of_monthly_avg",),
 }
-_LIST_MARKER_RE = re.compile(r"\(\d+\)")  # "(1) ... (2) ..." spoken-list markers are not values
+_AGE_BANDS = frozenset({"18-25", "26-35", "36-45", "46-59", "60+"})
+_LIST_MARKER_RE = re.compile(
+    r"\(\d+\)|(?:^|(?<=[:;\n]))\s*\d+[.)](?=\s)|\b(?:all|any)\s+\d+\s+of\s+these\b|\b\d+\s+(?:things|kinds)\b",
+    re.I,
+)
+_QUOTED_CAP = re.compile(r'"((?:\\.|[^"\\])*)"|“([^”]*)”')
+_UNESC_RE = re.compile(r'\\(.)')
 
 _NUM_RE = re.compile(r"(?<![\w.])-?\d+(?![\w])")
 
@@ -160,13 +177,14 @@ def _all_values(node):
 def sanity_issues(text: str, when: dict) -> list[str]:
     """Cross-checks between the English text and the compiled condition.  Returns problems."""
     issues: list[str] = []
-    raw_quoted = re.findall(r'"([^"]*)"|“([^”]*)”', text)
-    quoted = [a or b for a, b in raw_quoted]
+    raw_quoted = _QUOTED_CAP.findall(text)
+    quoted = [_UNESC_RE.sub(r"\1", a) if (a or b == "") else b for a, b in raw_quoted]
     t = normalize_text(strip_quoted(text))
     values = list(_all_values(when))
     leaves = list(iter_leaves(when))
     ints = {v for v in values if isinstance(v, int) and not isinstance(v, bool)}
     strs = [v for v in values if isinstance(v, str)]
+    fact_set = {l["fact"] for l in leaves}
     fact_digits = " ".join(l["fact"] for l in leaves)
 
     # 1. every number written in the text appears as a value or inside a fact name
@@ -176,7 +194,7 @@ def sanity_issues(text: str, when: dict) -> list[str]:
         if n in ints:
             continue
         digits = tok.lstrip("-")
-        if any(digits in s for s in strs):
+        if any(s == tok or (s in _AGE_BANDS and digits in s) for s in strs):
             continue
         if re.search(r"(?<!\d)" + re.escape(digits) + r"(?!\d)", fact_digits):
             continue
@@ -197,54 +215,56 @@ def sanity_issues(text: str, when: dict) -> list[str]:
         issues.append("uses gte but the text has no 'or more' / 'at least'")
     if "lte" in num_leaf_ops and not re.search(r"\bor less\b|\bno more than\b|\bat most\b", t):
         issues.append("uses lte but the text has no 'or less' / 'no more than'")
-    if "gt" in num_leaf_ops and not re.search(r"\bmore than\b|\bgreater than\b", t):
+    if "gt" in num_leaf_ops and not re.search(r"(?<!\bno\s)\bmore than\b|\bgreater than\b", t):
         issues.append("uses gt but the text has no 'more than'")
     if "lt" in num_leaf_ops and not re.search(r"\bless than\b|\bfewer than\b", t):
         issues.append("uses lt but the text has no 'less than'")
 
     # 4. structural words <-> operators
-    if has_not(when) != bool(re.search(r"\bnot the case\b", t)):
+    if has_not(when) != bool(re.search(r"\b(?:not|isn't|isnt) the case\b", t)):
         issues.append("'it is not the case that' must correspond to exactly a {'not':...} node")
-    if ("is_missing" in ops) != bool(re.search(r"\bmissing\b", t)):
+    t_miss = re.sub(r"\bmissing if (?:none|never)\b", " ", t)
+    has_missing_word = bool(re.search(r"\bmissing\b", t_miss))
+    if "f.out_new_sum_90m" in fact_set:
+        if "is_missing" in ops and not has_missing_word:
+            issues.append("'is missing or null' must correspond to an is_missing leaf (and vice versa)")
+    elif ("is_missing" in ops) != has_missing_word:
         issues.append("'is missing or null' must correspond to an is_missing leaf (and vice versa)")
     if re.search(r"\b(?:is|are) none of\b", t) and "not_in" not in ops:
         issues.append("'is none of' must be not_in (even for one element)")
-    if re.search(r"\b(?:is|are) one of\b|\bone of an empty list of values\b", t) and "in" not in ops:
+    if re.search(r"\b(?:is|are) one of (?:these|the following|an empty list)\b|\bone of an empty list of values\b", t) and "in" not in ops:
         issues.append("'is one of' must be in (even for one element)")
     if re.search(r"\bcontains? any\b|\bignoring case\b", t) and "contains_any" not in ops:
         issues.append("'contains any of these, ignoring case' must be contains_any")
     if "contains_any" in ops and not re.search(r"\bcontains? any\b|\bignoring case\b|\bcontain", t):
         issues.append("contains_any used but the text does not say 'contains any'")
-    if "neq" in ops and not re.search(r"\bnot equal\b|\bsomething other than\b|\bother than\b", t):
+    if "neq" in ops and not re.search(r"\b(?:not|isn't|isnt|doesn't|doesnt|does not) equal\b|\bsomething other than\b|\bother than\b", t):
         issues.append("neq used but the text does not say 'is not equal to / something other than'")
+
+    # 5. hallucinated real-looking fact names (must be a KNOWN_FACTS keyword or explicitly undefined.*)
+    seen_bad: set[str] = set()
+    known_sorted = sorted(KNOWN_FACTS)
+    for l in leaves:
+        f = l["fact"]
+        if f not in KNOWN_FACTS and not f.startswith("undefined.") and f not in seen_bad:
+            seen_bad.add(f)
+            win_m = re.search(r"_(\d+m)$", f)
+            same_win = (
+                difflib.get_close_matches(f, [k for k in known_sorted if k.endswith(f"_{win_m.group(1)}")], n=2, cutoff=0.7)
+                if win_m
+                else []
+            )
+            general = difflib.get_close_matches(f, known_sorted, n=3, cutoff=0.6)
+            close = list(dict.fromkeys(same_win + general))[:3]
+            hint = f" (did you mean {', '.join(close)}?)" if close else ""
+            issues.append(
+                f"fact {f!r} is not in the keyword table{hint}; use the exact keyword or prefix with 'undefined.' if truly undefined"
+            )
     return issues
 
 
-# ----------------------------------------------------------------------- known facts (from our copy of the table)
-
-def _build_known() -> frozenset:
-    from .prompt import KEYWORD_TABLE
-    names = {"account.balance", "txn.hour", "txn.geo_is_home", "txn.amount_pct_of_monthly_avg", "counterparty.is_new",
-             "counterparty.first_seen_days", "counterparty.confirmed_fraud", "counterparty.mins_since_beneficiary_add"}
-    for line in KEYWORD_TABLE.splitlines():
-        m = re.match(r"(f\.[a-zA-Z_0-9{}]+):", line)
-        if not m:
-            continue
-        name = m.group(1)
-        if "{N}" in name:
-            ns = re.search(r"N is ([\d, or]+) ONLY", line)
-            for n in re.findall(r"\d+", ns.group(1)) if ns else []:
-                names.add(name.replace("{N}", n))
-        else:
-            names.add(name)
-    return frozenset(names)
-
-
-KNOWN_FACTS = _build_known()
-
-
 def semantic(node):
-    """Copy of a condition where facts that are neither event.* nor a table keyword become 'undefined'
+    """Copy of a condition where facts not in KNOWN_FACTS become 'undefined'
     (they all evaluate as missing, so they are interchangeable)."""
     if "all" in node or "any" in node:
         k = "all" if "all" in node else "any"
@@ -252,6 +272,6 @@ def semantic(node):
     if "not" in node:
         return {"not": semantic(node["not"])}
     f = node["fact"]
-    if not (f.startswith("event.") or f in KNOWN_FACTS):
+    if f not in KNOWN_FACTS:
         f = "undefined"
     return {**node, "fact": f}

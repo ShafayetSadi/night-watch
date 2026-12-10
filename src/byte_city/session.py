@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import os
 import time
 from dataclasses import dataclass, field
 
@@ -16,16 +18,21 @@ log = logging.getLogger("byte_city.session")
 MONEY_IN = frozenset({"SALARY_CREDIT", "REMITTANCE_IN"})
 MONEY_OUT = frozenset({"TRANSFER", "MFS_CASHOUT", "CARD_TXN", "BILL_PAY"})
 
-# A money-out event that needs the rules waits for the compile for at most this long, measured from its own arrival.
-COMPILE_BUDGET_S = 7.0
+# A money-out event that needs the rules waits for the compile for at most this long, measured from the
+# earliest pending arrival in the session so OOO bursts still reply within the 8s HTTP timeout.
+COMPILE_BUDGET_S = 6.0
+START_COMPILE_WAIT_S = float(os.environ.get("START_COMPILE_WAIT_S", "0.0"))
 
 Response = tuple[int, dict]
 
 
 def payload_key(event: dict) -> bytes:
     """Canonical bytes of a payload excluding received_at (type-strict: true != 1)."""
-    d = {k: v for k, v in event.items() if k != "received_at" and k != "_t"}
-    return orjson.dumps(d, option=orjson.OPT_SORT_KEYS)
+    d = {k: v for k, v in event.items() if k != "received_at"}
+    try:
+        return orjson.dumps(d, option=orjson.OPT_SORT_KEYS)
+    except TypeError:
+        return json.dumps(d, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
 def _ack() -> dict:
@@ -102,6 +109,7 @@ class RulesSlot:
             if self.prev is not None:
                 return await self.prev.resolve(deadline)
             return _default_only(self.raw)
+        self.prev = None
         return self.result
 
 
@@ -136,12 +144,14 @@ class Session:
         self.results: dict[int, tuple[bytes, int, dict]] = {}
         self.processed: dict[int, dict] = {}
         self.history: list[dict] = []
+        self._history_sorted = True
         self.frozen: set[str] = set()
         self.confirmed_fraud: set[str] = set()
         self.holds: dict[int, Hold] = {}
         self.hold_used: dict[int, int] = {}
         self.slot: RulesSlot | None = None
         self.last_activity = time.monotonic()
+        self.ended_at: float | None = None
         self._wake = asyncio.Event()
         self._worker: asyncio.Task | None = None
 
@@ -153,6 +163,7 @@ class Session:
 
     async def submit(self, ev: dict, key: bytes) -> Response:
         seq = ev["seq"]
+        self.last_activity = time.monotonic()
         stored = self.results.get(seq)
         if stored is not None:
             if stored[0] == key:
@@ -172,7 +183,6 @@ class Session:
         )
         if raw_rules is not None:  # overlap the compile with any wait for earlier seqs
             p.compile_task = loop.create_task(_compile_safely(raw_rules))
-        self.last_activity = time.monotonic()
         self.pending[seq] = p
         self._ensure_worker()
         self._wake.set()
@@ -194,8 +204,9 @@ class Session:
             earliest = min(q.arrival for q in self.pending.values())
             wait = earliest + self.gap_s - time.monotonic()
             if wait <= 0:
-                log.info("session %s: giving up missing seq %d", self.id, self.cursor)
-                self.cursor += 1
+                nxt = min(self.pending)
+                log.info("session %s: giving up missing seqs %d..%d", self.id, self.cursor, nxt - 1)
+                self.cursor = nxt
                 continue
             self._wake.clear()
             try:
@@ -214,6 +225,8 @@ class Session:
         resp: Response = (200, body)
         self.results[seq] = (p.key, 200, body)
         self.processed[seq] = ev
+        if self.history and ev["_t"] < self.history[-1]["_t"]:
+            self._history_sorted = False
         self.history.append(ev)
         del self.pending[seq]
         self.cursor = seq + 1
@@ -227,9 +240,15 @@ class Session:
         arrival = p.arrival
         if t == "SESSION_START":
             self.slot = RulesSlot(ev["config"]["rules"], None, p.compile_task)
+            wait_s = float(os.environ.get("START_COMPILE_WAIT_S", str(START_COMPILE_WAIT_S)))
+            if wait_s > 0 and not self.slot.task.done():
+                await asyncio.wait({self.slot.task}, timeout=wait_s)
             return _ack()
         if t == "RULES_UPDATE":
             self.slot = RulesSlot(ev["rules"], self.slot, p.compile_task)
+            return _ack()
+        if t == "SESSION_END":
+            self.ended_at = time.monotonic()
             return _ack()
         if t == "ANALYST_VERDICT":
             self._verdict(ev)
@@ -302,24 +321,53 @@ class Session:
         # step 4: rule engine
         from . import facts as facts_mod
 
-        deadline = arrival + COMPILE_BUDGET_S
+        earliest_pending = min((q.arrival for q in self.pending.values()), default=arrival)
+        deadline = min(arrival, earliest_pending) + COMPILE_BUDGET_S
         ruleset = await self.slot.resolve(deadline) if self.slot is not None else None
         if ruleset is None and self.slot is not None:
-            try:
-                from . import compiler
+            if not (self.slot.result and self.slot.result.get("failed")):
+                try:
+                    from . import compiler
 
-                ruleset = compiler.provisional_ruleset(self.slot.raw)
-            except Exception:
-                log.exception("provisional ruleset failed")
-            if ruleset is not None:
-                log.warning("session %s seq %s: compile not finished; using provisional rules", self.id, ev["seq"])
+                    ruleset = compiler.provisional_ruleset(self.slot.raw)
+                except Exception:
+                    log.exception("provisional ruleset failed")
+                if ruleset is not None:
+                    log.warning("session %s seq %s: compile not finished; using provisional rules", self.id, ev["seq"])
+            if ruleset is None:
+                prev = self.slot.prev
+                while prev is not None:
+                    if prev.result is None and prev.task.done():
+                        try:
+                            prev.result = prev.task.result()
+                        except Exception:
+                            prev.result = {"failed": True}
+                    if prev.result is not None and not prev.result.get("failed"):
+                        ruleset = prev.result
+                        log.warning(
+                            "session %s seq %s: compile not finished; reusing previous ruleset", self.id, ev["seq"]
+                        )
+                        break
+                    prev = prev.prev
         if ruleset is None:
             log.warning(
                 "session %s seq %s: compile not ready in time; evaluating default-only", self.id, ev["seq"]
             )
-            ruleset = _default_only(self.slot.raw if self.slot is not None else None)
+            active_slot = self.slot
+            while (
+                active_slot is not None
+                and active_slot.result
+                and active_slot.result.get("failed")
+                and active_slot.prev is not None
+            ):
+                active_slot = active_slot.prev
+            ruleset = _default_only(active_slot.raw if active_slot is not None else None)
         ctx = facts_mod.FactContext(
-            event=ev, history=self.history, balance_before=bal, confirmed_fraud=self.confirmed_fraud
+            event=ev,
+            history=self.history,
+            balance_before=bal,
+            confirmed_fraud=self.confirmed_fraud,
+            sorted_history=self._history_sorted,
         )
         rr = self._evaluate(ruleset, ctx)
         decision = rr.decision
@@ -385,14 +433,33 @@ class Session:
 SESSIONS: dict[str, Session] = {}
 
 
-IDLE_PURGE_S = 6 * 3600
+ENDED_PURGE_S = 5 * 60
+IDLE_PURGE_S = 30 * 60
+MAX_SESSIONS = 400
 
 
-def _purge_idle() -> None:
-    """Drop nights that have been silent for hours (nights are minutes long); keeps memory bounded."""
+def _purge_idle(max_keep: int | None = None) -> None:
+    """Drop ended or idle nights and cap active sessions so 48h bursts stay bounded in memory."""
     now = time.monotonic()
-    for k in [k for k, v in SESSIONS.items() if not v.pending and now - v.last_activity > IDLE_PURGE_S]:
+    for k in [
+        k
+        for k, v in SESSIONS.items()
+        if not v.pending
+        and (
+            (v.ended_at is not None and now - v.ended_at > ENDED_PURGE_S)
+            or (now - v.last_activity > IDLE_PURGE_S)
+        )
+    ]:
         del SESSIONS[k]
+    cap = MAX_SESSIONS if max_keep is None else max_keep
+    if len(SESSIONS) > cap:
+        evictable = sorted(
+            ((v.last_activity, k) for k, v in SESSIONS.items() if not v.pending),
+            key=lambda item: item[0],
+        )
+        excess = len(SESSIONS) - cap
+        for _, k in evictable[:excess]:
+            del SESSIONS[k]
 
 
 def get_session(session_id: str) -> Session | None:
@@ -400,7 +467,7 @@ def get_session(session_id: str) -> Session | None:
 
 
 def create_session(session_id: str, start_event: dict) -> Session:
-    _purge_idle()
+    _purge_idle(max_keep=max(0, MAX_SESSIONS - 1))
     s = Session(session_id, start_event["config"], first_seq=start_event["seq"])
     SESSIONS[session_id] = s
     return s

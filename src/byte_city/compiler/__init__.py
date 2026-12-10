@@ -66,11 +66,10 @@ def provisional_ruleset(ruleset: dict) -> dict | None:
     rules = []
     for r in enabled:
         c = provisional_rule(r.get("text", ""))
-        if c is not None:
-            rules.append({"id": r["id"], "priority": int(r["priority"]), "when": c["when"],
-                          "then": dict(c["then"]), "stop": c["stop"]})
-    if enabled and not rules:
-        return None
+        if c is None:
+            return None
+        rules.append({"id": r["id"], "priority": int(r["priority"]), "when": c["when"],
+                      "then": dict(c["then"]), "stop": c["stop"]})
     rules.sort(key=_sort_key)
     return {"version": ruleset.get("version"), "default": ruleset.get("default"), "rules": rules, "failed": False}
 

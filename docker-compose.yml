@@ -10,6 +10,9 @@ services:
     env_file: .env
     environment:
       COMPILE_CACHE: /app/data/compile_cache.json
+      START_COMPILE_WAIT_S: "3.0"
+      COMPILE_SEED: "1"
+    mem_limit: 1400m
     volumes:
       - ./data:/app/data
     expose:
@@ -22,6 +25,7 @@ services:
   caddy:
     image: caddy:2
     restart: unless-stopped
+    mem_limit: 256m
     logging:
       driver: json-file
       options:
@@ -39,7 +43,8 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      - app
+      app:
+        condition: service_healthy
 volumes:
   caddy_data:
   caddy_config:
